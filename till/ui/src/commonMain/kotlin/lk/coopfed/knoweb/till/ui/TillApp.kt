@@ -87,6 +87,11 @@ fun TillApp(controller: TillController, defaults: EnrolDefaults = EnrolDefaults(
                         Screen.CLOSE_SESSION -> CloseSessionScreen(controller)
                         Screen.Z_REPORT -> ZReportScreen(controller)
                         Screen.LOCKED -> LockScreen(controller)
+                        Screen.SHOP_MGMT_HOME -> ShopMgmtHomeScreen(controller)
+                        Screen.SHOP_COUNT -> ShopCountScreen(controller)
+                        Screen.SHOP_WRITEOFF -> ShopWriteOffScreen(controller)
+                        Screen.SHOP_REPACK -> ShopRepackScreen(controller)
+                        Screen.SHOP_TRANSFER -> ShopTransferScreen(controller)
                     }
                 }
             }
@@ -131,6 +136,12 @@ private fun TopBar(c: TillController) {
         }
         if (c.screen != Screen.ENROL && c.screen != Screen.STARTING && c.screen != Screen.LOCKED) {
             OutlinedButton(onClick = { c.syncNow() }) { Text("Sync now", color = TillColors.onAccent) }
+        }
+        if (c.canEnterShopManagement && c.screen == Screen.SELL) {
+            OutlinedButton(onClick = { c.enterShopManagement() }) { Text("Shop Mgmt", color = TillColors.onAccent) }
+        }
+        if (c.screen in setOf(Screen.SHOP_MGMT_HOME, Screen.SHOP_COUNT, Screen.SHOP_WRITEOFF, Screen.SHOP_REPACK, Screen.SHOP_TRANSFER)) {
+            OutlinedButton(onClick = { c.exitShopManagement() }) { Text("Sales Mode", color = TillColors.onAccent) }
         }
         if (c.operatorName != null && c.screen != Screen.SIGN_IN && c.screen != Screen.LOCKED) {
             OutlinedButton(onClick = { c.lock() }) { Text("Lock", color = TillColors.onAccent) }
@@ -536,6 +547,11 @@ private fun SellScreen(c: TillController) {
             }
             OutlinedButton(onClick = { c.reprintLast() }, enabled = c.lastReceipt != null, modifier = Modifier.fillMaxWidth()) {
                 Text("Reprint ${c.lastReceipt?.numberDisplay ?: "last receipt"}")
+            }
+            if (c.canEnterShopManagement) {
+                OutlinedButton(onClick = { c.enterShopManagement() }, modifier = Modifier.fillMaxWidth()) {
+                    Text("Shop Management")
+                }
             }
             OutlinedButton(onClick = { c.toCloseSession() }, modifier = Modifier.fillMaxWidth()) { Text("Close the session  (F10)") }
             c.lastReceipt?.let { r ->

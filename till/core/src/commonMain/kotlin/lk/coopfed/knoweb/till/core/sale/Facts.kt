@@ -219,6 +219,26 @@ object Facts {
         put("after_state", buildJsonObject { put("status", "ABANDONED") })
     }
 
+    /** Mode switch between Sales and Shop Management (doc 26 §3.7). */
+    const val MODE_SWITCH_SHOP_MGMT_AUDIT = "MODE_SWITCH_SHOP_MGMT"
+    const val MODE_SWITCH_SHOP_MGMT_EVENT = "audit.mode_switch.v1"
+
+    fun modeSwitch(
+        device: DeviceIdentity,
+        fromMode: String,
+        toMode: String,
+        operatorUserId: String,
+    ): JsonObject = buildJsonObject {
+        put("event_type_code", MODE_SWITCH_SHOP_MGMT_AUDIT)
+        put("subject_table", "till_position")
+        put("subject_id", device.tillPositionId)
+        put("till_position_id", device.tillPositionId)
+        put("reason_code", "MODE_SWITCH")
+        put("actor_user_id", operatorUserId)
+        put("before_state", buildJsonObject { put("mode", fromMode) })
+        put("after_state", buildJsonObject { put("mode", toMode) })
+    }
+
     /** The TillEvent envelope (sync.yaml TillEvent) around a payload. */
     fun event(
         eventId: String,

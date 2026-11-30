@@ -15,6 +15,7 @@ import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
 import kotlin.time.Clock
 import kotlin.time.Duration
+import lk.coopfed.knoweb.till.core.NotPrimaryTill
 import lk.coopfed.knoweb.till.core.TillPolicy
 import lk.coopfed.knoweb.till.core.TillRefusal
 import lk.coopfed.knoweb.till.core.TillService
@@ -35,6 +36,10 @@ import lk.coopfed.knoweb.till.core.sale.Basket
 import lk.coopfed.knoweb.till.core.sale.BasketLine
 import lk.coopfed.knoweb.till.core.sale.TenderTooSmall
 import lk.coopfed.knoweb.till.core.session.ZReport
+import lk.coopfed.knoweb.till.core.shop.RepackOperationInput
+import lk.coopfed.knoweb.till.core.shop.StockCountOperationInput
+import lk.coopfed.knoweb.till.core.shop.StockTransferOperationInput
+import lk.coopfed.knoweb.till.core.shop.WriteOffOperationInput
 import lk.coopfed.knoweb.till.core.snapshot.Item
 import lk.coopfed.knoweb.till.core.snapshot.Operator
 import lk.coopfed.knoweb.till.core.snapshot.SnapshotRejected
@@ -45,7 +50,21 @@ import lk.coopfed.knoweb.till.peripherals.Symbology
 import lk.coopfed.knoweb.till.render.ReceiptRasteriser
 
 /** Where the till is: the screen the cashier sees. */
-enum class Screen { STARTING, ENROL, SIGN_IN, OPEN_SESSION, SELL, CLOSE_SESSION, Z_REPORT, LOCKED }
+enum class Screen {
+    STARTING,
+    ENROL,
+    SIGN_IN,
+    OPEN_SESSION,
+    SELL,
+    CLOSE_SESSION,
+    Z_REPORT,
+    LOCKED,
+    SHOP_MGMT_HOME,
+    SHOP_COUNT,
+    SHOP_WRITEOFF,
+    SHOP_REPACK,
+    SHOP_TRANSFER,
+}
 
 /**
  * Drives the shared screens from the [TillService]: holds what the screens show (Compose state),
@@ -61,8 +80,9 @@ class TillController(
     private val paperDots: Int = MonoBitmap.DOTS_80MM,
     private val syncEveryMillis: Long = 20_000,
     val scanLayer: ScanLayer = ScanLayer(),
+    initialScreen: Screen = Screen.STARTING,
 ) {
-    var screen by mutableStateOf(Screen.STARTING)
+    var screen by mutableStateOf(initialScreen)
         private set
     var screenBeforeLock by mutableStateOf<Screen?>(null)
         private set
@@ -130,6 +150,7 @@ class TillController(
     var total by mutableStateOf(Money.ZERO)
         private set
 
+    val catalogue get() = service.catalogue
     val operators: List<Operator> get() = service.catalogue.operators
     /** Operators who may sign a correction of the business date. */
     val supervisors: List<Operator> get() = operators.filter { TillPolicy.SUPERVISOR_PERMISSION in it.permissions }
@@ -142,6 +163,12 @@ class TillController(
     val printerDescription: String get() = printer.description
     val idleLockDuration: Duration get() = service.idleLockDuration
     val isLocked: Boolean get() = service.isLocked || screen == Screen.LOCKED
+    val isPrimaryTill: Boolean get() = service.device?.primaryTill == true
+    val primaryTillPosition: Int? get() = service.device?.positionNo
+    val canEnterShopManagement: Boolean get() = service.operator?.let { op ->
+        op.userId == service.trialOperatorId() || op.permissions.any { it in TillPolicy.SHOP_MGMT_PERMISSIONS }
+    } ?: false
+    val currentMode: String get() = service.currentMode
     /** The shop's time zone, for times shown on screen. */
     val zoneForScreens: TimeZone get() = zone
 
@@ -306,6 +333,94 @@ class TillController(
     fun backToSelling() {
         recordActivity()
         screen = Screen.SELL
+    }
+
+    // ---- shop management ----
+
+    fun enterShopManagement() = act {
+        recordActivity()
+        if (lines.isNotEmpty()) {
+            throw TillRefusal("Park or clear the current sale before entering Shop Management")
+        }
+        service.switchMode(TillService.MODE_SHOP_MGMT)
+        screen = Screen.SHOP_MGMT_HOME
+        say("Entered Shop Management Mode")
+    }
+
+    fun exitShopManagement() = act {
+        recordActivity()
+        service.switchMode(TillService.MODE_SALES)
+        screen = Screen.SELL
+        say("Returned to Sales Mode")
+    }
+
+    fun openShopCountScreen() {
+        recordActivity()
+        screen = Screen.SHOP_COUNT
+    }
+
+    fun openShopWriteOffScreen() {
+        recordActivity()
+        screen = Screen.SHOP_WRITEOFF
+    }
+
+    fun openShopRepackScreen() {
+        recordActivity()
+        screen = Screen.SHOP_REPACK
+    }
+
+    fun openShopTransferScreen() {
+        recordActivity()
+        screen = Screen.SHOP_TRANSFER
+    }
+
+    fun backToShopMgmtHome() {
+        recordActivity()
+        screen = Screen.SHOP_MGMT_HOME
+    }
+
+    fun submitStockCount(input: StockCountOperationInput, onDone: () -> Unit = {}) = act {
+        recordActivity()
+        if (!isPrimaryTill) {
+            throw NotPrimaryTill("Location-series operations can only be issued on the primary till. This device is a secondary till.")
+        }
+        val bundle = service.recordStockCount(input)
+        onDone()
+        say("Stock count recorded: ${bundle.document.docNumberDisplay}")
+        syncSoon()
+    }
+
+    fun submitWriteOff(input: WriteOffOperationInput, onDone: () -> Unit = {}) = act {
+        recordActivity()
+        if (!isPrimaryTill) {
+            throw NotPrimaryTill("Location-series operations can only be issued on the primary till. This device is a secondary till.")
+        }
+        val bundle = service.recordWriteOff(input)
+        onDone()
+        say("Write-off requested: ${bundle.document.docNumberDisplay}")
+        syncSoon()
+    }
+
+    fun submitRepack(input: RepackOperationInput, onDone: () -> Unit = {}) = act {
+        recordActivity()
+        if (!isPrimaryTill) {
+            throw NotPrimaryTill("Location-series operations can only be issued on the primary till. This device is a secondary till.")
+        }
+        val bundle = service.recordRepack(input)
+        onDone()
+        say("Repack executed: ${bundle.document.docNumberDisplay}")
+        syncSoon()
+    }
+
+    fun submitStockTransfer(input: StockTransferOperationInput, onDone: () -> Unit = {}) = act {
+        recordActivity()
+        if (!isPrimaryTill) {
+            throw NotPrimaryTill("Location-series operations can only be issued on the primary till. This device is a secondary till.")
+        }
+        val bundle = service.recordStockTransfer(input)
+        onDone()
+        say("Stock transfer issued: ${bundle.document.docNumberDisplay}")
+        syncSoon()
     }
 
     fun closeSession(counted: String) = act {
