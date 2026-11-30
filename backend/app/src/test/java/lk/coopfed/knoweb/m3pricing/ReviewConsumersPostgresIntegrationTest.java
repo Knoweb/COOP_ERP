@@ -99,8 +99,7 @@ class ReviewConsumersPostgresIntegrationTest extends PostgresIntegrationTest {
         }
 
         @Override
-        public void itemsProcessed(int count) {
-        }
+        public void itemsProcessed(int count) {}
 
         @Override
         public Optional<ScopeContext> systemScope() {
@@ -167,7 +166,13 @@ class ReviewConsumersPostgresIntegrationTest extends PostgresIntegrationTest {
     }
 
     private UUID listWithEffectiveTo(
-            UUID owner, String kind, UUID root, int version, String status, LocalDate applyFrom, LocalDate effectiveTo,
+            UUID owner,
+            String kind,
+            UUID root,
+            int version,
+            String status,
+            LocalDate applyFrom,
+            LocalDate effectiveTo,
             Object... lines) {
         UUID id = Ids.next();
         JdbcTemplate admin = superuserJdbc();
@@ -303,7 +308,7 @@ class ReviewConsumersPostgresIntegrationTest extends PostgresIntegrationTest {
         consumers.onBatchRegistered(batch(Ids.next(), "RC-90", "90.00"), own(FEDERATION));
         assertThat(job.raiseReviews(EXECUTION)).isEqualTo(1);
         assertThat(audit("BATCH_MRP_BELOW_LIST")).singleElement().satisfies(r -> assertThat(
-                (BigDecimal) ((Map<?, ?>) r.after()).get("listPrice"))
+                        (BigDecimal) ((Map<?, ?>) r.after()).get("listPrice"))
                 .isEqualByComparingTo("150.00"));
     }
 
@@ -377,7 +382,8 @@ class ReviewConsumersPostgresIntegrationTest extends PostgresIntegrationTest {
 
         // Visible to the Society in its OWN scope, and Federation in FEDERATION_VIEW
         assertThat(queries.listReviews(null, null, own(SOCIETY))).hasSize(1);
-        assertThat(queries.listReviews(null, null, scope(FEDERATION, PolicyClass.FEDERATION_VIEW))).hasSize(1);
+        assertThat(queries.listReviews(null, null, scope(FEDERATION, PolicyClass.FEDERATION_VIEW)))
+                .hasSize(1);
         assertThat(queries.listReviews(null, null, own(FEDERATION))).isEmpty();
 
         // Another society cannot see it
