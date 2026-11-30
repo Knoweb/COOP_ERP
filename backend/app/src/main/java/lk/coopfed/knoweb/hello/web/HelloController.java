@@ -1,5 +1,8 @@
 package lk.coopfed.knoweb.hello.web;
 
+import java.net.URI;
+import java.util.List;
+import java.util.UUID;
 import lk.coopfed.knoweb.hello.api.GreetingQueries;
 import lk.coopfed.knoweb.hello.api.GreetingView;
 import lk.coopfed.knoweb.hello.api.RegisterGreeting;
@@ -9,12 +12,9 @@ import lk.coopfed.knoweb.hello.web.generated.RegisterGreetingRequest;
 import lk.coopfed.knoweb.kernel.api.CurrentScope;
 import lk.coopfed.knoweb.kernel.api.Handles;
 import lk.coopfed.knoweb.kernel.api.ScopeContext;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.RestController;
-
-import java.net.URI;
-import java.util.List;
-import java.util.UUID;
 
 /**
  * HTTP surface of the hello module. It implements {@link HelloApi}, the interface generated
@@ -33,6 +33,7 @@ import java.util.UUID;
  * into an error response, or handle CORS.
  */
 @RestController
+@ConditionalOnProperty(name = "coop-erp.hello.enabled", havingValue = "true", matchIfMissing = true)
 class HelloController implements HelloApi {
 
     private final Handles<RegisterGreeting, UUID> registerGreeting;
@@ -40,27 +41,21 @@ class HelloController implements HelloApi {
     private final CurrentScope currentScope;
 
     HelloController(
-            Handles<RegisterGreeting, UUID> registerGreeting,
-            GreetingQueries queries,
-            CurrentScope currentScope) {
+            Handles<RegisterGreeting, UUID> registerGreeting, GreetingQueries queries, CurrentScope currentScope) {
         this.registerGreeting = registerGreeting;
         this.queries = queries;
         this.currentScope = currentScope;
     }
 
     @Override
-    public ResponseEntity<GreetingResponse> registerGreeting(
-            String idempotencyKey,
-            RegisterGreetingRequest request) {
+    public ResponseEntity<GreetingResponse> registerGreeting(String idempotencyKey, RegisterGreetingRequest request) {
         ScopeContext scope = currentScope.get();
 
         UUID id = registerGreeting.handle(
-                new RegisterGreeting(request.getTextEn(), request.getTextSi(), request.getTextTa()),
-                scope);
+                new RegisterGreeting(request.getTextEn(), request.getTextSi(), request.getTextTa()), scope);
 
         GreetingView created = queries.find(id, scope).orElseThrow();
-        return ResponseEntity
-                .created(URI.create(HelloApi.PATH_LIST_GREETINGS + "/" + id))
+        return ResponseEntity.created(URI.create(HelloApi.PATH_LIST_GREETINGS + "/" + id))
                 .body(toResponse(created));
     }
 
@@ -87,10 +82,10 @@ class HelloController implements HelloApi {
      */
     private static GreetingResponse toResponse(GreetingView view) {
         return new GreetingResponse(
-                view.id(),
-                view.textEn(),
-                GreetingResponse.StatusEnum.fromValue(view.status()),
-                view.createdAt())
+                        view.id(),
+                        view.textEn(),
+                        GreetingResponse.StatusEnum.fromValue(view.status()),
+                        view.createdAt())
                 .textSi(view.textSi())
                 .textTa(view.textTa());
     }

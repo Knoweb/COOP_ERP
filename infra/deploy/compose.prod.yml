@@ -1,0 +1,71 @@
+# Production hardening and overrides (PRD-03, PRD-05, PRD-06, PRD-07, PRD-12, PRD-16, PRD-17, PRD-18).
+# Loaded on top of compose.yml and resources-prod.yml in the production profile:
+#   docker compose -f compose.yml -f resources-prod.yml -f compose.prod.yml ...
+
+name: coop-erp-prod
+
+services:
+  postgres:
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /var/run/postgresql
+    environment:
+      TZ: ${TZ:-Asia/Colombo}
+
+  pgbouncer:
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /var/run/pgbouncer
+    environment:
+      TZ: ${TZ:-Asia/Colombo}
+
+  rabbitmq:
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /var/lib/rabbitmq
+    environment:
+      TZ: ${TZ:-Asia/Colombo}
+
+  minio:
+    read_only: true
+    tmpfs:
+      - /tmp
+    environment:
+      TZ: ${TZ:-Asia/Colombo}
+
+  keycloak:
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /opt/keycloak/data/tmp
+    environment:
+      TZ: ${TZ:-Asia/Colombo}
+
+  backend:
+    read_only: true
+    tmpfs:
+      - /tmp
+    environment:
+      TZ: ${TZ:-Asia/Colombo}
+      COOP_ERP_PRODUCTION: "true"
+      COOP_ERP_PROFILE: "prod"
+      COOP_ERP_HELLO_ENABLED: "false"
+      COOP_ERP_DEMO_LOAD: "false"
+      COOP_ERP_MFA_PASSWORD_REAUTH_COUNTS: "false"
+      COOP_ERP_MFA_PASSWORD_REAUTH_PUBLIC_ACK: ""
+      MIGRATION_OUT_OF_ORDER: "false"
+      COOP_ERP_BUSINESS_TIMEZONE: ${COOP_ERP_BUSINESS_TIMEZONE:-Asia/Colombo}
+
+  caddy:
+    read_only: true
+    tmpfs:
+      - /tmp
+    volumes:
+      - ./Caddyfile.prod:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    environment:
+      TZ: ${TZ:-Asia/Colombo}

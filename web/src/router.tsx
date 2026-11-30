@@ -5,7 +5,7 @@
 import { useState, useEffect } from "react";
 import { createBrowserRouter, Outlet, useLocation } from "react-router-dom";
 import type { RouteObject } from "react-router-dom";
-import { MODULES } from "./modules/registry";
+import { activeModules } from "./modules/registry";
 import { StepUpReplay } from "./shell/auth/StepUpReplay";
 import { UserMenu } from "./shell/auth/UserMenu";
 import { isTrainingMode, TrainingBadge } from "./shell/components/TrainingBadge";
@@ -239,6 +239,6 @@ export function shellRoutes(modules: ModuleDefinition[]): RouteObject[] {
  * user had asked for back (shell/auth/oidc.ts). A router created at load time had already read
  * "/", never heard of the change, and showed the start page under the address /_design.
  */
-export function createAppRouter() {
-  return createBrowserRouter(shellRoutes(MODULES));
+export function createAppRouter(modules: ModuleDefinition[] = activeModules()) {
+  return createBrowserRouter(shellRoutes(modules));
 }
