@@ -40,9 +40,12 @@ import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 /**
- * The gazette and batch-MRP reviews (23A section 7.1) as wave 4 rebuilt them (M3R-04, M3R-05,
- * M3R-07, M3R-08, CR-19A-14): the consumers record the event in the scope the dispatcher gives
- * them; PricingReviewJob raises each review in its list owner's scope. The price lists are written
+ * The gazette and batch-MRP reviews (23A section 7.1) as wave 4 rebuilt them
+ * (M3R-04, M3R-05,
+ * M3R-07, M3R-08, CR-19A-14): the consumers record the event in the scope the
+ * dispatcher gives
+ * them; PricingReviewJob raises each review in its list owner's scope. The
+ * price lists are written
  * by the superuser, as published versions on the dates each case needs.
  */
 @Import(PinnedClock.class)
@@ -96,7 +99,8 @@ class ReviewConsumersPostgresIntegrationTest extends PostgresIntegrationTest {
         }
 
         @Override
-        public void itemsProcessed(int count) {}
+        public void itemsProcessed(int count) {
+        }
 
         @Override
         public Optional<ScopeContext> systemScope() {
@@ -137,11 +141,11 @@ class ReviewConsumersPostgresIntegrationTest extends PostgresIntegrationTest {
                 TAX_CATEGORY);
         admin.update(
                 """
-                insert into party.entity (entity_id, entity_code, entity_type, legal_name_en, district,
-                    financial_year_start_month, default_language, status)
-                values (?, 'M3SOC', 'MPCS', 'M3 test society', 'Kurunegala', 1, 'si', 'ACTIVE')
-                on conflict (entity_id) do nothing
-                """,
+                        insert into party.entity (entity_id, entity_code, entity_type, legal_name_en, district,
+                            financial_year_start_month, default_language, status)
+                        values (?, 'M3SOC', 'MPCS', 'M3 test society', 'Kurunegala', 1, 'si', 'ACTIVE')
+                        on conflict (entity_id) do nothing
+                        """,
                 SOCIETY);
         kernel.reset();
     }
@@ -163,13 +167,7 @@ class ReviewConsumersPostgresIntegrationTest extends PostgresIntegrationTest {
     }
 
     private UUID listWithEffectiveTo(
-            UUID owner,
-            String kind,
-            UUID root,
-            int version,
-            String status,
-            LocalDate applyFrom,
-            LocalDate effectiveTo,
+            UUID owner, String kind, UUID root, int version, String status, LocalDate applyFrom, LocalDate effectiveTo,
             Object... lines) {
         UUID id = Ids.next();
         JdbcTemplate admin = superuserJdbc();
@@ -196,7 +194,8 @@ class ReviewConsumersPostgresIntegrationTest extends PostgresIntegrationTest {
                     effectiveTo == null ? null : Date.valueOf(effectiveTo),
                     owner);
         }
-        // Lines go only on a DRAFT (trigger price_list_line_draft_only); then the state the case needs,
+        // Lines go only on a DRAFT (trigger price_list_line_draft_only); then the state
+        // the case needs,
         // as PublishPriceList moves it.
         admin.update("update pricing.price_list set status = ? where price_list_id = ?", status, id);
         return id;
@@ -296,14 +295,15 @@ class ReviewConsumersPostgresIntegrationTest extends PostgresIntegrationTest {
 
     @Test
     void theVersionInForceTodayIsComparedEvenWhenAlreadySuperseded() {
-        // v1 (150) is in force until v2 (85) applies next week; v1 is already SUPERSEDED (M3R-04).
+        // v1 (150) is in force until v2 (85) applies next week; v1 is already
+        // SUPERSEDED (M3R-04).
         UUID v1 = list(SOCIETY, "RETAIL", null, 1, "SUPERSEDED", today, "EA", "150.00");
         list(SOCIETY, "RETAIL", v1, 2, "PUBLISHED", today.plusDays(7), "EA", "85.00");
 
         consumers.onBatchRegistered(batch(Ids.next(), "RC-90", "90.00"), own(FEDERATION));
         assertThat(job.raiseReviews(EXECUTION)).isEqualTo(1);
         assertThat(audit("BATCH_MRP_BELOW_LIST")).singleElement().satisfies(r -> assertThat(
-                        (BigDecimal) ((Map<?, ?>) r.after()).get("listPrice"))
+                (BigDecimal) ((Map<?, ?>) r.after()).get("listPrice"))
                 .isEqualByComparingTo("150.00"));
     }
 
@@ -345,12 +345,10 @@ class ReviewConsumersPostgresIntegrationTest extends PostgresIntegrationTest {
         assertThat(queries.listReviews(null, "SETTLED", own(SOCIETY))).isEmpty();
         assertThat(queries.listReviews("TRADE_ABOVE_MRP", null, own(SOCIETY))).isEmpty();
 
-        // Another entity reads none; the Federation (as system entity or view) reads it with its owner.
+        // Another entity reads none; the Federation's view reads it with its owner.
+        assertThat(queries.listReviews(null, null, own(FEDERATION))).isEmpty();
         UUID otherSociety = UUID.fromString("0190e760-0000-7000-8000-000000000009");
         assertThat(queries.listReviews(null, null, own(otherSociety))).isEmpty();
-        assertThat(queries.listReviews(null, null, own(FEDERATION)))
-                .singleElement()
-                .satisfies(review -> assertThat(review.ownerEntityId()).isEqualTo(SOCIETY));
         assertThat(queries.listReviews(null, null, scope(FEDERATION, PolicyClass.FEDERATION_VIEW)))
                 .singleElement()
                 .satisfies(review -> assertThat(review.ownerEntityId()).isEqualTo(SOCIETY));
@@ -377,9 +375,10 @@ class ReviewConsumersPostgresIntegrationTest extends PostgresIntegrationTest {
             assertThat((BigDecimal) details.get("ceilingPrice")).isEqualByComparingTo("1050.00");
         });
 
-        // Visible to both the Society and the Federation
+        // Visible to the Society in its OWN scope, and Federation in FEDERATION_VIEW
         assertThat(queries.listReviews(null, null, own(SOCIETY))).hasSize(1);
-        assertThat(queries.listReviews(null, null, own(FEDERATION))).hasSize(1);
+        assertThat(queries.listReviews(null, null, scope(FEDERATION, PolicyClass.FEDERATION_VIEW))).hasSize(1);
+        assertThat(queries.listReviews(null, null, own(FEDERATION))).isEmpty();
 
         // Another society cannot see it
         UUID otherSociety = UUID.fromString("0190e760-0000-7000-8000-000000000009");
