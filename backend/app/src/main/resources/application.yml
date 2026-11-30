@@ -68,6 +68,10 @@ server:
 
 coop-erp:
   role: ${COOP_ERP_ROLE:web}
+  profile: ${COOP_ERP_PROFILE:demo}
+  production: ${COOP_ERP_PRODUCTION:false}
+  hello:
+    enabled: ${COOP_ERP_HELLO_ENABLED:true}
   business-timezone: Asia/Colombo
 
   # The entity the platform itself acts as when no request is behind the work: a scheduled job

@@ -37,6 +37,29 @@ require_clone() {
   cd ~/COOP_ERP && git pull --ff-only && sudo ./infra/deploy/$(basename "$0")"
 }
 
+# Production profile domain validation (PRD-01): refuses sslip.io, localhost, or raw IP addresses.
+validate_production_domain() {
+  local dom="$1"
+  dom="${dom#https://}"; dom="${dom#http://}"
+  dom="${dom%%/*}"; dom="${dom%%:*}"
+  [ -n "$dom" ] || fail "Production domain cannot be empty (PRD-01)."
+  if [ "$dom" = "localhost" ] || [[ "$dom" == *.localhost ]]; then
+    fail "Production profile refuses localhost domain: $dom (PRD-01)"
+  fi
+  if [[ "$dom" == *sslip.io* ]]; then
+    fail "Production profile refuses dynamic sslip.io domain: $dom (PRD-01)"
+  fi
+  if [[ "$dom" =~ ^[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}$ ]]; then
+    fail "Production profile refuses raw IPv4 address as domain: $dom (PRD-01)"
+  fi
+  if [[ "$dom" == *:* ]]; then
+    fail "Production profile refuses raw IPv6 address as domain: $dom (PRD-01)"
+  fi
+  if [[ ! "$dom" =~ ^[a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?(\.[a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?)+$ ]]; then
+    fail "Production profile requires a valid permanent FQDN: $dom (PRD-01)"
+  fi
+}
+
 # A clone with local edits under infra/ or the seeds would run them against an image that does
 # not have them. --allow-dirty is for a test on a laptop.
 require_clean_clone() {
@@ -81,10 +104,16 @@ ensure_env_additions() {
 }
 
 compose() {
-  local size extra
+  local size extra profile files
   size="$(env_get COOP_ERP_SIZE)"
   [ -n "$size" ] || fail "COOP_ERP_SIZE is not set in $APP_DIR/.env; run bootstrap.sh first"
-  local files=(-f "$APP_DIR/compose.yml" -f "$APP_DIR/resources-$size.yml")
+  profile="$(env_get COOP_ERP_PROFILE)"
+  files=(-f "$APP_DIR/compose.yml" -f "$APP_DIR/resources-$size.yml")
+  if [ "$profile" = "prod" ] || [ "$profile" = "production" ]; then
+    if [ -f "$APP_DIR/compose.prod.yml" ]; then
+      files+=(-f "$APP_DIR/compose.prod.yml")
+    fi
+  fi
   extra="${COOP_ERP_COMPOSE_EXTRA:-}"
   if [ -n "$extra" ]; then files+=(-f "$APP_DIR/$extra"); fi
   docker compose --project-directory "$APP_DIR" --env-file "$APP_DIR/.env" -p "$PROJECT" "${files[@]}" "$@"
@@ -104,7 +133,8 @@ sync_files() {
   mkdir -p "$APP_DIR/postgres/init" "$APP_DIR/keycloak" "$APP_DIR/seed" "$APP_DIR/backups"
   rm -f "$APP_DIR/deploy.sh" "$APP_DIR/bootstrap.sh"
   local f
-  for f in compose.yml resources-small.yml resources-medium.yml compose.local-test.yml Caddyfile \
+  for f in compose.yml compose.prod.yml resources-small.yml resources-medium.yml resources-prod.yml \
+           compose.local-test.yml Caddyfile Caddyfile.prod \
            lib.sh demo-data.sh backup.sh restore.sh objects.sh .env.example README.md \
            SETUP-2vCPU-4GB.md SETUP-4vCPU-8GB.md; do
     if [ -f "$REPO_DIR/infra/deploy/$f" ]; then cp "$REPO_DIR/infra/deploy/$f" "$APP_DIR/$f"; fi
@@ -112,7 +142,13 @@ sync_files() {
   chmod +x "$APP_DIR"/*.sh
   cp "$REPO_DIR/infra/compose/postgres/init/01-roles.sh" "$APP_DIR/postgres/init/01-roles.sh"
   cp "$REPO_DIR/infra/deploy/postgres/02-keycloak.sh" "$APP_DIR/postgres/init/02-keycloak.sh"
+  if [ -f "$REPO_DIR/infra/deploy/postgres/bootstrap-prod.sql" ]; then
+    cp "$REPO_DIR/infra/deploy/postgres/bootstrap-prod.sql" "$APP_DIR/postgres/bootstrap-prod.sql"
+  fi
   cp "$REPO_DIR/infra/compose/realm-dev.json" "$APP_DIR/keycloak/realm-dev.json"
+  if [ -f "$REPO_DIR/infra/deploy/realm-prod.json" ]; then
+    cp "$REPO_DIR/infra/deploy/realm-prod.json" "$APP_DIR/keycloak/realm-prod.json"
+  fi
   rm -rf "$APP_DIR/keycloak/theme"
   mkdir -p "$APP_DIR/keycloak/theme"
   cp -R "$REPO_DIR/infra/keycloak/theme/coop" "$APP_DIR/keycloak/theme/coop"
@@ -183,32 +219,53 @@ prune_images() {
 # writes the brute-force settings into a realm Keycloak already has.
 # The result is checked: no development address or password may be left.
 render_realm() {
-  local url pw secret src out
-  url="$(env_get PUBLIC_URL)"; pw="$(env_get DEMO_PASSWORD)"; secret="$(env_get KEYCLOAK_BACKEND_CLIENT_SECRET)"
-  [ -n "$url" ] && [ -n "$pw" ] && [ -n "$secret" ] || fail "PUBLIC_URL, DEMO_PASSWORD or KEYCLOAK_BACKEND_CLIENT_SECRET missing in .env"
-  src="$APP_DIR/keycloak/realm-dev.json"; out="$APP_DIR/keycloak/realm-coop.json"
-  [ -f "$src" ] || fail "$src is missing; run the script from a clone of the repository"
-  # The temporary file holds the secret too: written 0600 from its first byte (WCD-17), in a
-  # subshell so the umask does not reach the rest of the script. A leftover .tmp would keep its
-  # old mode, so it goes first.
-  rm -f "$out.tmp"
-  ( umask 077
-    sed -e "s|http://localhost:5173|$url|g" \
-      -e "s|\"value\": \"dev\"|\"value\": \"$pw\"|g" \
-      -e "s|\"value\": \"demo\"|\"value\": \"$pw\"|g" \
-      -e "s|\"secret\": \"coop-erp-backend-dev\"|\"secret\": \"$secret\"|" \
-      -e "s|\"sslRequired\": \"none\",|\"sslRequired\": \"external\", \"bruteForceProtected\": true, \"permanentLockout\": false, \"failureFactor\": 30, \"maxFailureWaitSeconds\": 900,|" \
-      -e "s|\"directAccessGrantsEnabled\": true|\"directAccessGrantsEnabled\": false|g" \
-      -e "s|COOP ERP (development)|COOP ERP (demo)|" \
-      -e "s|(development)\"|(demo)\"|g" \
-      "$src" > "$out.tmp" )
-  if grep -q 'localhost:5173' "$out.tmp" || grep -Eq '"value": "(dev|demo)"' "$out.tmp" \
-     || grep -q 'coop-erp-backend-dev' "$out.tmp" || grep -q '"directAccessGrantsEnabled": true' "$out.tmp" \
-     || ! grep -q '"bruteForceProtected": true' "$out.tmp"; then
+  local url pw secret src out profile
+  profile="$(env_get COOP_ERP_PROFILE)"
+  url="$(env_get PUBLIC_URL)"; secret="$(env_get KEYCLOAK_BACKEND_CLIENT_SECRET)"
+  [ -n "$url" ] && [ -n "$secret" ] || fail "PUBLIC_URL or KEYCLOAK_BACKEND_CLIENT_SECRET missing in .env"
+  out="$APP_DIR/keycloak/realm-coop.json"
+  if [ "$profile" = "prod" ] || [ "$profile" = "production" ]; then
+    src="$APP_DIR/keycloak/realm-prod.json"
+    [ -f "$src" ] || fail "$src is missing; run the script from a clone of the repository"
     rm -f "$out.tmp"
-    fail "the rendered realm still holds a development value; realm-dev.json changed shape, update render_realm in lib.sh"
+    ( umask 077
+      sed -e "s|http://localhost:5173|$url|g" \
+        -e "s|\"secret\": \"coop-erp-backend-prod\"|\"secret\": \"$secret\"|" \
+        "$src" > "$out.tmp" )
+    if grep -q 'localhost:5173' "$out.tmp" || grep -q 'coop-erp-backend-prod' "$out.tmp" \
+       || grep -Eq '"value": "(dev|demo)"' "$out.tmp" || grep -q '"directAccessGrantsEnabled": true' "$out.tmp" \
+       || ! grep -q '"bruteForceProtected": true' "$out.tmp"; then
+      rm -f "$out.tmp"
+      fail "the rendered production realm still holds a development value; realm-prod.json changed shape"
+    fi
+    mv "$out.tmp" "$out"
+  else
+    pw="$(env_get DEMO_PASSWORD)"
+    [ -n "$pw" ] || fail "DEMO_PASSWORD missing in .env"
+    src="$APP_DIR/keycloak/realm-dev.json"
+    [ -f "$src" ] || fail "$src is missing; run the script from a clone of the repository"
+    # The temporary file holds the secret too: written 0600 from its first byte (WCD-17), in a
+    # subshell so the umask does not reach the rest of the script. A leftover .tmp would keep its
+    # old mode, so it goes first.
+    rm -f "$out.tmp"
+    ( umask 077
+      sed -e "s|http://localhost:5173|$url|g" \
+        -e "s|\"value\": \"dev\"|\"value\": \"$pw\"|g" \
+        -e "s|\"value\": \"demo\"|\"value\": \"$pw\"|g" \
+        -e "s|\"secret\": \"coop-erp-backend-dev\"|\"secret\": \"$secret\"|" \
+        -e "s|\"sslRequired\": \"none\",|\"sslRequired\": \"external\", \"bruteForceProtected\": true, \"permanentLockout\": false, \"failureFactor\": 30, \"maxFailureWaitSeconds\": 900,|" \
+        -e "s|\"directAccessGrantsEnabled\": true|\"directAccessGrantsEnabled\": false|g" \
+        -e "s|COOP ERP (development)|COOP ERP (demo)|" \
+        -e "s|(development)\"|(demo)\"|g" \
+        "$src" > "$out.tmp" )
+    if grep -q 'localhost:5173' "$out.tmp" || grep -Eq '"value": "(dev|demo)"' "$out.tmp" \
+       || grep -q 'coop-erp-backend-dev' "$out.tmp" || grep -q '"directAccessGrantsEnabled": true' "$out.tmp" \
+       || ! grep -q '"bruteForceProtected": true' "$out.tmp"; then
+      rm -f "$out.tmp"
+      fail "the rendered realm still holds a development value; realm-dev.json changed shape, update render_realm in lib.sh"
+    fi
+    mv "$out.tmp" "$out"
   fi
-  mv "$out.tmp" "$out"
   # It holds the backend client's secret (DEPLOY-08): readable by Keycloak's user inside its
   # container (uid 1000, gid 0) and by nobody else on the server. On a laptop test (Docker
   # Desktop) chown on a shared folder does nothing, which is fine there.
@@ -269,6 +326,30 @@ set_web_client_urls() {
 #     phase 4 of the demo gives a new user a temporary password to change at the first sign-in.
 #   - the master realm's own address is the console's (KC_HOSTNAME_ADMIN, through an SSH tunnel)
 apply_realm_policy() {
+  local profile
+  profile="$(env_get COOP_ERP_PROFILE)"
+  if [ "$profile" = "prod" ] || [ "$profile" = "production" ]; then
+    say "Applying the production sign-in policy to running realms (brute force, no account self-service)"
+    local r
+    for r in coop master; do
+      kcadm update "realms/$r" -s bruteForceProtected=true -s permanentLockout=false \
+        -s failureFactor=5 -s maxFailureWaitSeconds=900
+    done
+    # shellcheck disable=SC2016  # expanded inside the container, on purpose
+    compose exec -T keycloak bash -c '
+      K=/opt/keycloak/bin/kcadm.sh
+      $K config credentials --server http://localhost:8080/auth --realm master \
+        --user "$KC_BOOTSTRAP_ADMIN_USERNAME" --password "$KC_BOOTSTRAP_ADMIN_PASSWORD" >/dev/null 2>&1 || exit 1
+      have="$($K get-roles -r coop --rname default-roles-coop --cclientid account 2>/dev/null | tr -d "\r")"
+      for role in manage-account manage-account-links; do
+        if printf "%s\n" "$have" | grep -Eq "\"name\" *: *\"$role\""; then
+          $K remove-roles -r coop --rname default-roles-coop --cclientid account --rolename "$role"
+        fi
+      done
+      $K update authentication/required-actions/CONFIGURE_TOTP -r coop -s enabled=true
+      $K update realms/master -s "attributes.frontendUrl=$KC_HOSTNAME_ADMIN"'
+    return 0
+  fi
   say "Applying the demo's sign-in policy to the running realms (brute force, no self-service)"
   local r
   for r in coop master; do
@@ -328,11 +409,16 @@ backup_status() {
 # realm, the account console, an application-initiated action, the actuator index) are checked
 # to answer 404, and the web client's password grant must be off (DEPLOY-09).
 smoke() {
-  local url host port fails=0 path want code id grant
+  local url host port fails=0 path want code id grant profile mail_status
   url="$(env_get PUBLIC_URL)"
+  profile="$(env_get COOP_ERP_PROFILE)"
   host="${url#https://}"; host="${host%%/*}"
   port=443
   case "$host" in *:*) port="${host##*:}"; host="${host%%:*}" ;; esac
+  mail_status="401"
+  if [ "$profile" = "prod" ] || [ "$profile" = "production" ]; then
+    mail_status="404"
+  fi
   while read -r want path; do
     [ -n "$path" ] || continue
     code="$(curl -sk -o /dev/null -w '%{http_code}' --max-time 20 --resolve "$host:$port:127.0.0.1" "$url$path" || true)"
@@ -341,12 +427,12 @@ smoke() {
     else
       printf '  FAIL  %s %s (expected %s)\n' "$code" "$url$path" "$want"; fails=$((fails + 1))
     fi
-  done <<'EOF'
+  done <<EOF
 200 /
 200 /config.js
 200 /api/actuator/health
 200 /auth/realms/coop/.well-known/openid-configuration
-401 /mail/
+$mail_status /mail/
 404 /api/actuator
 404 /api/actuator/prometheus
 404 /auth/

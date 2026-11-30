@@ -44,6 +44,11 @@ esac
 
 [ -f "$APP_DIR/.env" ] || fail "$APP_DIR/.env is missing: run bootstrap.sh first"
 
+profile="$(env_get COOP_ERP_PROFILE)"
+if [ "$profile" = "prod" ] || [ "$profile" = "production" ]; then
+  fail "demo-data.sh is refused in production profile (COOP_ERP_PROFILE=$profile). Demo seeds and simulated data are forbidden in production (PRD-05)."
+fi
+
 if [ "$REPAIR" -eq 1 ]; then
   say "Putting every demo user back to DEMO_PASSWORD (no data is touched)"
   # The password and the user names go in on stdin, so neither is on a command line of the host.
