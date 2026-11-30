@@ -72,7 +72,10 @@ import lk.coopfed.knoweb.till.core.snapshot.SnapshotVerifier
 import lk.coopfed.knoweb.till.core.time.Times
 
 /** The till cannot do this now; [message] says why in words for the cashier. */
-class TillRefusal(message: String) : Exception(message)
+open class TillRefusal(message: String) : Exception(message)
+
+/** Location-series documents issue only on the primary till (doc 26 §3.7, doc 26A §8). */
+class NotPrimaryTill(message: String = "Location-series operations can only be issued on the primary till") : TillRefusal(message)
 
 /** A tender specified by the operator at checkout (doc 26 section 3.3). */
 data class TenderInput(
@@ -135,6 +138,13 @@ class TillService(
     private val _status = MutableStateFlow(TillStatus())
     val status: StateFlow<TillStatus> = _status.asStateFlow()
 
+    companion object {
+        const val MODE_SALES = "SALES"
+        const val MODE_SHOP_MGMT = "SHOP_MGMT"
+        /** Resends (RESEND_FROM, 409) in one round, so a central that keeps asking cannot loop the till. */
+        const val MAX_RESENDS = 3
+    }
+
     var device: DeviceIdentity? = null
         private set
     var catalogue: Catalogue = Catalogue(SnapshotState.EMPTY, localPrices)
@@ -143,8 +153,13 @@ class TillService(
         private set
     var isLocked: Boolean = false
         private set
+    var currentMode: String = MODE_SALES
+        private set
+
+    fun trialOperatorId(): String? = store.setting(Settings.TRIAL_OPERATOR_ID)
+
     private var lastActivityElapsed: Long = 0L
-    val idleLockDuration: Duration get() = policy.idleLock
+    val idleLockDuration: Duration get() = if (currentMode == MODE_SHOP_MGMT) policy.shopMgmtIdleLock else policy.idleLock
     private var snapshotVersion = 0L
     private var operatorsSeen = false
     private var revoked = false
@@ -504,6 +519,37 @@ class TillService(
     fun signOut() {
         isLocked = false
         operator = null
+        currentMode = MODE_SALES
+        publishStatus()
+    }
+
+    /** Switches operating mode between Sales and Shop Management (doc 26 §3.7). */
+    suspend fun switchMode(toMode: String): Unit = lock.withLock {
+        val identity = requireDevice()
+        requireNotRevoked()
+        requireNotLocked()
+        val op = operator ?: throw TillRefusal("Sign in first")
+        if (toMode == currentMode) return
+        if (toMode == MODE_SHOP_MGMT) {
+            val isTrial = op.userId == store.setting(Settings.TRIAL_OPERATOR_ID)
+            val hasPerm = isTrial || op.permissions.any { it in TillPolicy.SHOP_MGMT_PERMISSIONS }
+            if (!hasPerm) {
+                throw TillRefusal("${op.displayName} may not enter Shop Management Mode (missing shop management permission)")
+            }
+        }
+        val reading = clockReading()
+        val fromMode = currentMode
+        store.transaction {
+            record(
+                Facts.MODE_SWITCH_SHOP_MGMT_EVENT,
+                reading,
+                op.userId,
+                Facts.modeSwitch(identity, fromMode = fromMode, toMode = toMode, operatorUserId = op.userId),
+                aggregateType = "till_position",
+                aggregateId = identity.tillPositionId,
+            )
+            currentMode = toMode
+        }
         publishStatus()
     }
 
@@ -527,9 +573,10 @@ class TillService(
      * If so, locks the till and returns true; otherwise returns false.
      */
     fun checkIdleLock(): Boolean {
-        if (operator != null && !isLocked && policy.idleLock.isPositive()) {
+        val effectiveLock = if (currentMode == MODE_SHOP_MGMT) policy.shopMgmtIdleLock else policy.idleLock
+        if (operator != null && !isLocked && effectiveLock.isPositive()) {
             val elapsed = currentUptimeMs() - lastActivityElapsed
-            if (elapsed >= policy.idleLock.inWholeMilliseconds) {
+            if (elapsed >= effectiveLock.inWholeMilliseconds) {
                 lock()
                 return true
             }
@@ -1083,11 +1130,22 @@ class TillService(
     // Shop Operations (doc 32 §3.1, doc 24A §7.4, doc 25A §7.4, TILL-SHOP-04)
     // =========================================================================
 
+    private fun requireShopPermission(op: Operator, permission: String) {
+        val isTrial = op.userId == store.setting(Settings.TRIAL_OPERATOR_ID)
+        if (!isTrial && permission !in op.permissions && TillPolicy.SUPERVISOR_PERMISSION !in op.permissions) {
+            throw TillRefusal("${op.displayName} may not perform this operation ($permission)")
+        }
+    }
+
     suspend fun recordGrn(input: GrnOperationInput, operationId: String? = null): ShopOperationBundle = lock.withLock {
         val identity = requireDevice()
         requireNotRevoked()
         requireNotLocked()
+        if (!identity.primaryTill) {
+            throw NotPrimaryTill("Location-series operations can only be issued on the primary till")
+        }
         val op = operator ?: throw TillRefusal("Sign in first")
+        requireShopPermission(op, TillPolicy.GRN_CONFIRM_PERMISSION)
         if (operationId != null && store.documentLines(operationId).isNotEmpty()) {
             throw TillRefusal("Operation $operationId was already recorded")
         }
@@ -1117,7 +1175,11 @@ class TillService(
         val identity = requireDevice()
         requireNotRevoked()
         requireNotLocked()
+        if (!identity.primaryTill) {
+            throw NotPrimaryTill("Location-series operations can only be issued on the primary till")
+        }
         val op = operator ?: throw TillRefusal("Sign in first")
+        requireShopPermission(op, TillPolicy.COUNT_RECORD_PERMISSION)
         if (operationId != null && store.documentLines(operationId).isNotEmpty()) {
             throw TillRefusal("Operation $operationId was already recorded")
         }
@@ -1147,7 +1209,11 @@ class TillService(
         val identity = requireDevice()
         requireNotRevoked()
         requireNotLocked()
+        if (!identity.primaryTill) {
+            throw NotPrimaryTill("Location-series operations can only be issued on the primary till")
+        }
         val op = operator ?: throw TillRefusal("Sign in first")
+        requireShopPermission(op, TillPolicy.WRITEOFF_REQUEST_PERMISSION)
         if (operationId != null && store.documentLines(operationId).isNotEmpty()) {
             throw TillRefusal("Operation $operationId was already recorded")
         }
@@ -1177,7 +1243,11 @@ class TillService(
         val identity = requireDevice()
         requireNotRevoked()
         requireNotLocked()
+        if (!identity.primaryTill) {
+            throw NotPrimaryTill("Location-series operations can only be issued on the primary till")
+        }
         val op = operator ?: throw TillRefusal("Sign in first")
+        requireShopPermission(op, TillPolicy.REPACK_EXECUTE_PERMISSION)
         if (operationId != null && store.documentLines(operationId).isNotEmpty()) {
             throw TillRefusal("Operation $operationId was already recorded")
         }
@@ -1207,7 +1277,11 @@ class TillService(
         val identity = requireDevice()
         requireNotRevoked()
         requireNotLocked()
+        if (!identity.primaryTill) {
+            throw NotPrimaryTill("Location-series operations can only be issued on the primary till")
+        }
         val op = operator ?: throw TillRefusal("Sign in first")
+        requireShopPermission(op, TillPolicy.TRANSFER_ISSUE_PERMISSION)
         if (operationId != null && store.documentLines(operationId).isNotEmpty()) {
             throw TillRefusal("Operation $operationId was already recorded")
         }
@@ -1815,9 +1889,4 @@ class TillService(
     }
 
     private fun JsonObject.str(name: String): String? = (this[name] as? JsonPrimitive)?.contentOrNull
-
-    private companion object {
-        /** Resends (RESEND_FROM, 409) in one round, so a central that keeps asking cannot loop the till. */
-        const val MAX_RESENDS = 3
-    }
 }
