@@ -75,12 +75,12 @@ public class ReviewTriggers {
     }
 
     /**
-     * The lists in force on {@code date} (M3R-04): of each list, the newest PUBLISHED or SUPERSEDED
-     * version whose apply_from is on or before the date, as PriceListStore.versionInForce reads it
-     * (a SUPERSEDED version answers until its successor's apply_from). Of those, per owner and
-     * kind, the highest line of the SKU in {@code uomCode} above the threshold: a line in another
-     * unit is not compared (no unit conversion yet; 23A section 11). A batch's MRP binds the
-     * RETAIL lists only; a ceiling every kind, as before.
+     * The relevant lists for {@code date} (M3R-04): every currently PUBLISHED version (including
+     * future-effective published versions), plus any SUPERSEDED version still active on {@code date}
+     * (whose apply_from is on or before {@code date} and whose lines have not ended).
+     * Of those, per owner and kind, the highest line of the SKU in {@code uomCode} above the
+     * threshold: a line in another unit is not compared (no unit conversion yet; 23A section 11).
+     * A batch's MRP binds the RETAIL lists only; a ceiling every kind.
      */
     @Transactional(readOnly = true)
     public List<Breach> breaches(Trigger trigger, String uomCode, LocalDate date, ScopeContext scope) {
@@ -89,20 +89,21 @@ public class ReviewTriggers {
         }
         String kinds = BATCH_MRP.equals(trigger.kind()) ? " and pl.kind = 'RETAIL'" : "";
         return jdbc.query(
-                "select v.owner_entity_id, v.kind, l.uom_code, max(l.price) as price"
-                        + " from (select distinct on (pl.root_price_list_id) pl.price_list_id, pl.owner_entity_id,"
-                        + " pl.kind from pricing.price_list pl"
-                        + " where pl.status in ('PUBLISHED', 'SUPERSEDED') and pl.apply_from <= ?" + kinds
-                        + " order by pl.root_price_list_id, pl.version desc) v"
-                        + " join pricing.price_list_line l on l.price_list_id = v.price_list_id"
-                        + " where l.sku_id = ? and l.uom_code = ? and l.price > ?"
-                        + " group by v.owner_entity_id, v.kind, l.uom_code"
-                        + " order by v.owner_entity_id, v.kind",
+                "select pl.owner_entity_id, pl.kind, l.uom_code, max(l.price) as price"
+                        + " from pricing.price_list pl"
+                        + " join pricing.price_list_line l on l.price_list_id = pl.price_list_id"
+                        + " where (pl.status = 'PUBLISHED'"
+                        + "    or (pl.status = 'SUPERSEDED' and pl.apply_from <= ? and (l.effective_to is null or l.effective_to >= ?)))"
+                        + kinds
+                        + " and l.sku_id = ? and l.uom_code = ? and l.price > ?"
+                        + " group by pl.owner_entity_id, pl.kind, l.uom_code"
+                        + " order by pl.owner_entity_id, pl.kind",
                 (rs, i) -> new Breach(
                         rs.getObject("owner_entity_id", UUID.class),
                         rs.getString("kind"),
                         rs.getString("uom_code"),
                         rs.getBigDecimal("price")),
+                Date.valueOf(date),
                 Date.valueOf(date),
                 trigger.skuId(),
                 uomCode,
