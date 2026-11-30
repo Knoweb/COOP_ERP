@@ -40,9 +40,12 @@ import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 /**
- * The gazette and batch-MRP reviews (23A section 7.1) as wave 4 rebuilt them (M3R-04, M3R-05,
- * M3R-07, M3R-08, CR-19A-14): the consumers record the event in the scope the dispatcher gives
- * them; PricingReviewJob raises each review in its list owner's scope. The price lists are written
+ * The gazette and batch-MRP reviews (23A section 7.1) as wave 4 rebuilt them
+ * (M3R-04, M3R-05,
+ * M3R-07, M3R-08, CR-19A-14): the consumers record the event in the scope the
+ * dispatcher gives
+ * them; PricingReviewJob raises each review in its list owner's scope. The
+ * price lists are written
  * by the superuser, as published versions on the dates each case needs.
  */
 @Import(PinnedClock.class)
@@ -137,11 +140,11 @@ class ReviewConsumersPostgresIntegrationTest extends PostgresIntegrationTest {
                 TAX_CATEGORY);
         admin.update(
                 """
-                insert into party.entity (entity_id, entity_code, entity_type, legal_name_en, district,
-                    financial_year_start_month, default_language, status)
-                values (?, 'M3SOC', 'MPCS', 'M3 test society', 'Kurunegala', 1, 'si', 'ACTIVE')
-                on conflict (entity_id) do nothing
-                """,
+                        insert into party.entity (entity_id, entity_code, entity_type, legal_name_en, district,
+                            financial_year_start_month, default_language, status)
+                        values (?, 'M3SOC', 'MPCS', 'M3 test society', 'Kurunegala', 1, 'si', 'ACTIVE')
+                        on conflict (entity_id) do nothing
+                        """,
                 SOCIETY);
         kernel.reset();
     }
@@ -159,6 +162,18 @@ class ReviewConsumersPostgresIntegrationTest extends PostgresIntegrationTest {
     /** A list version with lines (unit, price), as the superuser writes it. */
     private UUID list(
             UUID owner, String kind, UUID root, int version, String status, LocalDate applyFrom, Object... lines) {
+        return listWithEffectiveTo(owner, kind, root, version, status, applyFrom, null, lines);
+    }
+
+    private UUID listWithEffectiveTo(
+            UUID owner,
+            String kind,
+            UUID root,
+            int version,
+            String status,
+            LocalDate applyFrom,
+            LocalDate effectiveTo,
+            Object... lines) {
         UUID id = Ids.next();
         JdbcTemplate admin = superuserJdbc();
         admin.update(
@@ -174,16 +189,18 @@ class ReviewConsumersPostgresIntegrationTest extends PostgresIntegrationTest {
         for (int i = 0; i < lines.length; i += 2) {
             admin.update(
                     "insert into pricing.price_list_line (line_id, price_list_id, sku_id, uom_code, tier_from_qty, price,"
-                            + " effective_from, owner_entity_id) values (?, ?, ?, ?, 0, ?, ?, ?)",
+                            + " effective_from, effective_to, owner_entity_id) values (?, ?, ?, ?, 0, ?, ?, ?, ?)",
                     Ids.next(),
                     id,
                     rice,
                     lines[i],
                     new BigDecimal((String) lines[i + 1]),
                     Date.valueOf(applyFrom),
+                    effectiveTo == null ? null : Date.valueOf(effectiveTo),
                     owner);
         }
-        // Lines go only on a DRAFT (trigger price_list_line_draft_only); then the state the case needs,
+        // Lines go only on a DRAFT (trigger price_list_line_draft_only); then the state
+        // the case needs,
         // as PublishPriceList moves it.
         admin.update("update pricing.price_list set status = ? where price_list_id = ?", status, id);
         return id;
@@ -283,7 +300,8 @@ class ReviewConsumersPostgresIntegrationTest extends PostgresIntegrationTest {
 
     @Test
     void theVersionInForceTodayIsComparedEvenWhenAlreadySuperseded() {
-        // v1 (150) is in force until v2 (85) applies next week; v1 is already SUPERSEDED (M3R-04).
+        // v1 (150) is in force until v2 (85) applies next week; v1 is already
+        // SUPERSEDED (M3R-04).
         UUID v1 = list(SOCIETY, "RETAIL", null, 1, "SUPERSEDED", today, "EA", "150.00");
         list(SOCIETY, "RETAIL", v1, 2, "PUBLISHED", today.plusDays(7), "EA", "85.00");
 
@@ -334,9 +352,56 @@ class ReviewConsumersPostgresIntegrationTest extends PostgresIntegrationTest {
 
         // Another entity reads none; the Federation's view reads it with its owner.
         assertThat(queries.listReviews(null, null, own(FEDERATION))).isEmpty();
+        UUID otherSociety = UUID.fromString("0190e760-0000-7000-8000-000000000009");
+        assertThat(queries.listReviews(null, null, own(otherSociety))).isEmpty();
         assertThat(queries.listReviews(null, null, scope(FEDERATION, PolicyClass.FEDERATION_VIEW)))
                 .singleElement()
                 .satisfies(review -> assertThat(review.ownerEntityId()).isEqualTo(SOCIETY));
+    }
+
+    @Test
+    void futureEffectivePublishedListCreatesReviewWhenControlPriceReduced() {
+        // Reproduce JRN-09 step 4 (BUG 01):
+        // Version 2: 1,100 (superseded, effective today)
+        // Version 3: 1,090 (published, effective tomorrow)
+        UUID v2 = listWithEffectiveTo(SOCIETY, "RETAIL", null, 2, "SUPERSEDED", today, today, "EA", "1100.00");
+        list(SOCIETY, "RETAIL", v2, 3, "PUBLISHED", today.plusDays(1), "EA", "1090.00");
+
+        // Gazette control price entered: 1,050 effective today
+        consumers.onControlPriceEntered(gazette(Ids.next(), "1050.00", "EA", "E2E-JRN09-271126"), own(FEDERATION));
+        assertThat(job.raiseReviews(EXECUTION)).isEqualTo(1);
+
+        assertThat(audit("LIST_ABOVE_CEILING_AT_GAZETTE")).singleElement().satisfies(r -> {
+            assertThat(r.subject().id()).isEqualTo(rice);
+            assertThat(r.scope().entityId()).isEqualTo(SOCIETY);
+            Map<?, ?> details = (Map<?, ?>) r.after();
+            assertThat(details.get("uomCode")).isEqualTo("EA");
+            assertThat(details.get("gazetteReference")).isEqualTo("E2E-JRN09-271126");
+            assertThat((BigDecimal) details.get("ceilingPrice")).isEqualByComparingTo("1050.00");
+        });
+
+        // Visible to the Society in its OWN scope, and Federation in FEDERATION_VIEW
+        assertThat(queries.listReviews(null, null, own(SOCIETY))).hasSize(1);
+        assertThat(queries.listReviews(null, null, scope(FEDERATION, PolicyClass.FEDERATION_VIEW)))
+                .hasSize(1);
+        assertThat(queries.listReviews(null, null, own(FEDERATION))).isEmpty();
+
+        // Another society cannot see it
+        UUID otherSociety = UUID.fromString("0190e760-0000-7000-8000-000000000009");
+        assertThat(queries.listReviews(null, null, own(otherSociety))).isEmpty();
+    }
+
+    @Test
+    void expiredSupersededListDoesNotCreateReviewWhenPublishedListIsCompliant() {
+        // Version 1 was superseded and expired yesterday at 1,200
+        UUID v1 = listWithEffectiveTo(
+                SOCIETY, "RETAIL", null, 1, "SUPERSEDED", today.minusDays(10), today.minusDays(1), "EA", "1200.00");
+        // Version 2 is published at 1,000 (compliant with 1,050)
+        list(SOCIETY, "RETAIL", v1, 2, "PUBLISHED", today, "EA", "1000.00");
+
+        consumers.onControlPriceEntered(gazette(Ids.next(), "1050.00", "EA", "GAZ-EXP-01"), own(FEDERATION));
+        assertThat(job.raiseReviews(EXECUTION)).isZero();
+        assertThat(audit("LIST_ABOVE_CEILING_AT_GAZETTE")).isEmpty();
     }
 
     @Test
