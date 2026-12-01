@@ -88,6 +88,7 @@ fun TillApp(controller: TillController, defaults: EnrolDefaults = EnrolDefaults(
                         Screen.Z_REPORT -> ZReportScreen(controller)
                         Screen.LOCKED -> LockScreen(controller)
                         Screen.SHOP_MGMT_HOME -> ShopMgmtHomeScreen(controller)
+                        Screen.SHOP_GRN -> ShopGrnScreen(controller)
                         Screen.SHOP_COUNT -> ShopCountScreen(controller)
                         Screen.SHOP_WRITEOFF -> ShopWriteOffScreen(controller)
                         Screen.SHOP_REPACK -> ShopRepackScreen(controller)
@@ -140,7 +141,7 @@ private fun TopBar(c: TillController) {
         if (c.canEnterShopManagement && c.screen == Screen.SELL) {
             OutlinedButton(onClick = { c.enterShopManagement() }) { Text("Shop Mgmt", color = TillColors.onAccent) }
         }
-        if (c.screen in setOf(Screen.SHOP_MGMT_HOME, Screen.SHOP_COUNT, Screen.SHOP_WRITEOFF, Screen.SHOP_REPACK, Screen.SHOP_TRANSFER)) {
+        if (c.screen in setOf(Screen.SHOP_MGMT_HOME, Screen.SHOP_GRN, Screen.SHOP_COUNT, Screen.SHOP_WRITEOFF, Screen.SHOP_REPACK, Screen.SHOP_TRANSFER)) {
             OutlinedButton(onClick = { c.exitShopManagement() }) { Text("Sales Mode", color = TillColors.onAccent) }
         }
         if (c.operatorName != null && c.screen != Screen.SIGN_IN && c.screen != Screen.LOCKED) {

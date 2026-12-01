@@ -37,6 +37,8 @@ import lk.coopfed.knoweb.till.core.port.TillClock
 import lk.coopfed.knoweb.till.core.port.TillStore
 import lk.coopfed.knoweb.till.core.port.UploadAnswer
 import lk.coopfed.knoweb.till.core.receipt.MonoBitmap
+import lk.coopfed.knoweb.till.core.shop.GrnLineInput
+import lk.coopfed.knoweb.till.core.shop.GrnOperationInput
 import lk.coopfed.knoweb.till.core.shop.RepackOperationInput
 import lk.coopfed.knoweb.till.core.shop.ShopAuditEvent
 import lk.coopfed.knoweb.till.core.shop.ShopDocumentLine
@@ -94,7 +96,8 @@ class ShopManagementControllerTest {
         override fun markAnomaliesSeen() {}
         override fun quarantinedAmong(deviceSeqs: Collection<Long>): Long = 0L
         override fun saveShopOperation(bundle: ShopOperationBundle) { shopBundles.add(bundle) }
-        override fun documentLines(documentId: String): List<ShopDocumentLine> = emptyList()
+        override fun documentLines(documentId: String): List<ShopDocumentLine> =
+            shopBundles.firstOrNull { it.document.documentId == documentId }?.lines ?: emptyList()
         override fun stateHistoryOf(documentId: String): List<ShopStateHistory> = emptyList()
         override fun stockMovementsOf(documentId: String): List<ShopStockMovement> = emptyList()
         override fun auditEventsOf(documentId: String): List<ShopAuditEvent> = emptyList()
@@ -437,5 +440,68 @@ class ShopManagementControllerTest {
                 deviceSeq = 1L,
             )
         }
+    }
+
+    @Test
+    fun grnScreenNavigationAndSubmission_primaryAndSecondaryAndDuplicateGuard() = runBlocking {
+        val (primary, store) = createController(primaryTill = true)
+        primary.enterShopManagement()
+        primary.openShopGrnScreen()
+        assertEquals(Screen.SHOP_GRN, primary.screen)
+
+        val opId = primary.newGrnDraftOperationId()
+        var confirmedDocNo: String? = null
+        val input = GrnOperationInput(
+            deliveryNoteNo = "DN-1001",
+            supplierRef = "SUP-MILL-01",
+            lines = listOf(
+                GrnLineInput(
+                    skuId = "sku-rice",
+                    batchNo = "B-001",
+                    uomCode = "EA",
+                    expectedQty = Qty.of(10),
+                    receivedQty = Qty.of(8),
+                    damagedQty = Qty.of(1),
+                    unitCost = Money.parse("1100.00"),
+                    expiryDate = kotlinx.datetime.LocalDate(2027, 1, 15),
+                    printedMrp = Money.parse("1250.00"),
+                ),
+            ),
+        )
+        primary.submitGrn(input, operationId = opId) { bundle ->
+            assertEquals("GRN", bundle.document.docTypeCode)
+            confirmedDocNo = bundle.document.docNumberDisplay
+        }
+        val docNo = requireNotNull(confirmedDocNo)
+        assertTrue(docNo.isNotBlank())
+        assertTrue(primary.message?.contains("GRN confirmed: $docNo") == true)
+        assertEquals(1, store.shopBundles.size)
+
+        // Re-submitting with the same operationId is refused without adding a duplicate bundle
+        var duplicateDone = false
+        primary.submitGrn(input, operationId = opId) { duplicateDone = true }
+        assertFalse(duplicateDone)
+        assertTrue(primary.messageIsError)
+        assertEquals(1, store.shopBundles.size)
+
+        // Active basket guard blocks submitGrn
+        primary.exitShopManagement()
+        primary.scan("4790000000013")
+        assertTrue(primary.lines.isNotEmpty())
+        var basketDone = false
+        primary.submitGrn(input, operationId = primary.newGrnDraftOperationId()) { basketDone = true }
+        assertFalse(basketDone)
+        assertTrue(primary.message?.contains("current sale") == true)
+
+        // Secondary till refuses submitGrn
+        val (secondary, secStore) = createController(primaryTill = false)
+        secondary.enterShopManagement()
+        secondary.openShopGrnScreen()
+        assertEquals(Screen.SHOP_GRN, secondary.screen)
+        var secDone = false
+        secondary.submitGrn(input, operationId = secondary.newGrnDraftOperationId()) { secDone = true }
+        assertFalse(secDone)
+        assertTrue(secondary.message?.contains("secondary till") == true)
+        assertEquals(0, secStore.shopBundles.size)
     }
 }

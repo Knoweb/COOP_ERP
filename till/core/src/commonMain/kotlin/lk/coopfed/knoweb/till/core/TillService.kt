@@ -37,6 +37,7 @@ import lk.coopfed.knoweb.till.core.model.ReceiptLine
 import lk.coopfed.knoweb.till.core.model.SessionRecord
 import lk.coopfed.knoweb.till.core.model.TenderRecord
 import lk.coopfed.knoweb.till.core.money.Money
+import lk.coopfed.knoweb.till.core.money.Qty
 import lk.coopfed.knoweb.till.core.port.Central
 import lk.coopfed.knoweb.till.core.shop.GrnOperationInput
 import lk.coopfed.knoweb.till.core.shop.RepackOperationInput
@@ -1130,6 +1131,8 @@ class TillService(
     // Shop Operations (doc 32 §3.1, doc 24A §7.4, doc 25A §7.4, TILL-SHOP-04)
     // =========================================================================
 
+    fun newOperationId(): String = ids.next()
+
     private fun requireShopPermission(op: Operator, permission: String) {
         val isTrial = op.userId == store.setting(Settings.TRIAL_OPERATOR_ID)
         if (!isTrial && permission !in op.permissions && TillPolicy.SUPERVISOR_PERMISSION !in op.permissions) {
@@ -1146,26 +1149,60 @@ class TillService(
         }
         val op = operator ?: throw TillRefusal("Sign in first")
         requireShopPermission(op, TillPolicy.GRN_CONFIRM_PERMISSION)
+        if (input.lines.isEmpty()) {
+            throw TillRefusal("GRN must have at least one line")
+        }
         if (operationId != null && store.documentLines(operationId).isNotEmpty()) {
             throw TillRefusal("Operation $operationId was already recorded")
+        }
+        val catalogueItemsById = catalogue.items.associateBy { it.skuId }
+        for (line in input.lines) {
+            if (line.receivedQty < Qty.ZERO || line.damagedQty < Qty.ZERO) {
+                throw TillRefusal("Received and damaged quantities cannot be negative")
+            }
+            if (line.damagedQty > line.receivedQty) {
+                throw TillRefusal("Damaged quantity cannot exceed received quantity")
+            }
+            if (line.unitCost < Money.ZERO) {
+                throw TillRefusal("Unit cost cannot be negative")
+            }
+            if (line.printedMrp != null && line.printedMrp <= Money.ZERO) {
+                throw TillRefusal("Printed MRP must be positive")
+            }
+            val item = catalogueItemsById[line.skuId]
+            if (item != null && line.receivedQty > Qty.ZERO) {
+                if (item.batchTracked && line.batchNo.isNullOrBlank()) {
+                    throw TillRefusal("Batch number is required for ${item.name.en}")
+                }
+                if (item.expiryTracked && line.expiryDate == null) {
+                    throw TillRefusal("Expiry date is required for ${item.name.en}")
+                }
+                if (item.hasPrintedMrp && (line.printedMrp == null || line.printedMrp <= Money.ZERO)) {
+                    throw TillRefusal("Printed MRP is required for ${item.name.en}")
+                }
+            }
         }
         val date = storedBusinessDate() ?: openBusinessDay(clock.now())
         val reading = clockReading()
         store.transaction {
             val docNumber = next(Settings.docNumberKey("GRN"))
             val seq = next(Settings.NEXT_DEVICE_SEQ)
-            val bundle = ShopBundleBuilder.buildGrnBundle(
-                device = identity,
-                operatorUserId = op.userId,
-                businessDate = date,
-                clockReading = reading,
-                zone = clock.zone,
-                input = input,
-                docNumber = docNumber,
-                deviceSeq = seq,
-                documentId = operationId ?: ids.next(),
-                ids = ids,
-            )
+            val bundle = try {
+                ShopBundleBuilder.buildGrnBundle(
+                    device = identity,
+                    operatorUserId = op.userId,
+                    businessDate = date,
+                    clockReading = reading,
+                    zone = clock.zone,
+                    input = input,
+                    docNumber = docNumber,
+                    deviceSeq = seq,
+                    documentId = operationId ?: ids.next(),
+                    ids = ids,
+                )
+            } catch (e: IllegalArgumentException) {
+                throw TillRefusal(e.message ?: "Invalid GRN details")
+            }
             store.saveShopOperation(bundle)
             bundle
         }
