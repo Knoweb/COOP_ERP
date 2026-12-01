@@ -24,12 +24,14 @@ public class EmployeeQueriesImpl implements EmployeeQueries {
     private static final RowMapper<EmployeeView> EMPLOYEE_MAPPER = (rs, i) -> {
         Timestamp createdTs = rs.getTimestamp("created_at");
         Timestamp updatedTs = rs.getTimestamp("updated_at");
+        String last4 = rs.getString("nic_last4");
+        String maskedNic = (last4 != null && !last4.isBlank()) ? "****" + last4 : null;
         return new EmployeeView(
                 rs.getObject("employee_id", UUID.class),
                 rs.getObject("owner_entity_id", UUID.class),
                 rs.getString("employee_no"),
                 rs.getString("full_name"),
-                rs.getString("nic"),
+                maskedNic,
                 rs.getString("epf_no"),
                 rs.getBigDecimal("hourly_rate"),
                 rs.getObject("location_id", UUID.class),
@@ -46,7 +48,7 @@ public class EmployeeQueriesImpl implements EmployeeQueries {
         return jdbc
                 .query(
                         """
-                select employee_id, owner_entity_id, employee_no, full_name, nic, epf_no, hourly_rate,
+                select employee_id, owner_entity_id, employee_no, full_name, nic_last4, epf_no, hourly_rate,
                        location_id, status, created_at, updated_at
                   from integration.hr_employee
                  where employee_no = ?
@@ -67,7 +69,7 @@ public class EmployeeQueriesImpl implements EmployeeQueries {
         return jdbc
                 .query(
                         """
-                select employee_id, owner_entity_id, employee_no, full_name, nic, epf_no, hourly_rate,
+                select employee_id, owner_entity_id, employee_no, full_name, nic_last4, epf_no, hourly_rate,
                        location_id, status, created_at, updated_at
                   from integration.hr_employee
                  where employee_id = ?
@@ -82,7 +84,7 @@ public class EmployeeQueriesImpl implements EmployeeQueries {
     public List<EmployeeView> listEmployees(ScopeContext scope) {
         return jdbc.query(
                 """
-                select employee_id, owner_entity_id, employee_no, full_name, nic, epf_no, hourly_rate,
+                select employee_id, owner_entity_id, employee_no, full_name, nic_last4, epf_no, hourly_rate,
                        location_id, status, created_at, updated_at
                   from integration.hr_employee
                  order by employee_no asc
