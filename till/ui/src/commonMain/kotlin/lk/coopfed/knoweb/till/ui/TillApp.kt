@@ -72,21 +72,31 @@ fun TillApp(controller: TillController, defaults: EnrolDefaults = EnrolDefaults(
             },
             color = MaterialTheme.colorScheme.background,
         ) {
-            Column(Modifier.fillMaxSize()) {
-                TopBar(controller)
-                Banners(controller)
-                MessageBar(controller)
-                controller.problemsShown?.let { ProblemsDialog(controller, it) }
-                Box(Modifier.fillMaxSize().padding(16.dp)) {
+            if (controller.screen == Screen.ENROL || controller.screen == Screen.SIGN_IN) {
+                Box(Modifier.fillMaxSize()) {
                     when (controller.screen) {
-                        Screen.STARTING -> Text("Opening the till's database…")
                         Screen.ENROL -> EnrolScreen(controller, defaults)
                         Screen.SIGN_IN -> SignInScreen(controller)
-                        Screen.OPEN_SESSION -> OpenSessionScreen(controller)
-                        Screen.SELL -> SellScreen(controller)
-                        Screen.CLOSE_SESSION -> CloseSessionScreen(controller)
-                        Screen.Z_REPORT -> ZReportScreen(controller)
-                        Screen.LOCKED -> LockScreen(controller)
+                        else -> Unit
+                    }
+                    controller.problemsShown?.let { ProblemsDialog(controller, it) }
+                }
+            } else {
+                Column(Modifier.fillMaxSize()) {
+                    TopBar(controller)
+                    Banners(controller)
+                    MessageBar(controller)
+                    controller.problemsShown?.let { ProblemsDialog(controller, it) }
+                    Box(Modifier.fillMaxSize().padding(16.dp)) {
+                        when (controller.screen) {
+                            Screen.STARTING -> Text("Opening the till's database…")
+                            Screen.ENROL, Screen.SIGN_IN -> Unit
+                            Screen.OPEN_SESSION -> OpenSessionScreen(controller)
+                            Screen.SELL -> SellScreen(controller)
+                            Screen.CLOSE_SESSION -> CloseSessionScreen(controller)
+                            Screen.Z_REPORT -> ZReportScreen(controller)
+                            Screen.LOCKED -> LockScreen(controller)
+                        }
                     }
                 }
             }
@@ -192,63 +202,6 @@ private fun Panel(title: String, content: @Composable () -> Unit) {
         Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(title, style = MaterialTheme.typography.headlineSmall)
             content()
-        }
-    }
-}
-
-@Composable
-private fun EnrolScreen(c: TillController, d: EnrolDefaults) {
-    var server by remember { mutableStateOf(d.serverUrl) }
-    var device by remember { mutableStateOf(d.deviceId) }
-    var code by remember { mutableStateOf(d.code) }
-    var serial by remember { mutableStateOf(d.hardwareSerial) }
-    Panel("Enrol this till") {
-        Text("Type the device id and the one-time code the back office issued for this till.", color = TillColors.textMuted)
-        OutlinedTextField(server, { server = it }, label = { Text("Central (server address)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-        OutlinedTextField(device, { device = it }, label = { Text("Device id") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-        OutlinedTextField(code, { code = it }, label = { Text("One-time code") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-        OutlinedTextField(serial, { serial = it }, label = { Text("Hardware serial") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-        Button(onClick = { c.enrol(server, device, code, serial) }, enabled = !c.busy && device.isNotBlank() && code.isNotBlank()) {
-            Text(if (c.busy) "Enrolling…" else "Enrol and take the snapshot")
-        }
-    }
-}
-
-@Composable
-private fun SignInScreen(c: TillController) {
-    var chosen by remember { mutableStateOf<Operator?>(null) }
-    var pin by remember { mutableStateOf("") }
-    Panel("Sign in") {
-        if (c.operators.isEmpty() && c.trialCashierOffered) {
-            Text(
-                "The snapshot has no operator with a PIN for this shop yet. This PC is set up for the trial: continue as the till's trial cashier.",
-                color = TillColors.textMuted,
-            )
-            Button(onClick = { c.signInTrialCashier() }, enabled = !c.busy) { Text("Continue as trial cashier") }
-        } else if (c.operators.isEmpty()) {
-            // TWK-04: no stand-in on a till that did not opt in, or once the shop has had operators.
-            Text(
-                "This till has no operator for this shop. The office must assign an operator with a PIN to this shop; " +
-                    "the till receives them with its next snapshot.",
-                color = TillColors.textMuted,
-            )
-        } else {
-            c.operators.forEach { op ->
-                Text(
-                    op.displayName,
-                    modifier = Modifier.fillMaxWidth().clickable { chosen = op; pin = "" }
-                        .background(if (chosen == op) TillColors.issuedBg else TillColors.surface).padding(10.dp),
-                )
-            }
-            chosen?.let { op ->
-                OutlinedTextField(
-                    pin, { pin = it.filter(Char::isDigit).take(8) }, label = { Text("PIN for ${op.displayName}") },
-                    singleLine = true, visualTransformation = PasswordVisualTransformation(),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword, imeAction = ImeAction.Done),
-                    keyboardActions = KeyboardActions(onDone = { c.signIn(op, pin) }),
-                )
-                Button(onClick = { c.signIn(op, pin) }, enabled = !c.busy && pin.length >= 4) { Text(if (c.busy) "Checking…" else "Sign in") }
-            }
         }
     }
 }
