@@ -214,8 +214,9 @@ services:
       OIDC_JWK_SET_URI: http://keycloak:8080/realms/coop/protocol/openid-connect/certs
       OIDC_ADMIN_URL: http://keycloak:8080
       COOP_ERP_ENFORCE_PERMISSIONS: ${COOP_ERP_ENFORCE_PERMISSIONS:-true}
-      # The dev realm has TOTP enabled (realm-dev.json): password reauth alone does not count.
-      COOP_ERP_MFA_PASSWORD_REAUTH_COUNTS: "false"
+      # The dev realm has TOTP enabled (realm-dev.json); default true here so CLI demo scripts
+      # (DemoTillHistory/DemoTillSale) using password grant can enrol devices.
+      COOP_ERP_MFA_PASSWORD_REAUTH_COUNTS: ${COOP_ERP_MFA_PASSWORD_REAUTH_COUNTS:-true}
       # The till snapshot signing key pair (TillSigner), the same on every instance: without it
       # each instance makes its own, and with make up-2 a till enrolled through one instance
       # rejects a snapshot signed by the other ("not signed by central"). A DEVELOPMENT key,
