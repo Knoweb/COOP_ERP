@@ -1,0 +1,64 @@
+# Size PROD: a 4 vCPU / 16 GB server with 1 GB swap (bootstrap.sh --profile prod --size prod).
+# Used on top of compose.yml:  docker compose -f compose.yml -f resources-prod.yml ...
+#
+# Tuned for production (4 vCPU / 16 GB RAM) - PRD-07, Step B5.
+#
+# Memory breakdown:
+#   backend    6144 MB   heap 60 %, about 3.6 GB; metaspace, threads, PDF rendering
+#   postgres   4096 MB   shared_buffers 1024 MB (a quarter), effective_cache_size 3 GB
+#   keycloak   2048 MB   heap 60 %, about 1.2 GB
+#   rabbitmq   1024 MB   memory alarm at 512 MB (half)
+#   minio      1024 MB   object store
+#   caddy       256 MB   TLS, compression, static files
+#   pgbouncer    64 MB   transaction pool (50 connections)
+#   total     14656 MB
+#
+# Leaving ~1.4 GB for Linux kernel, page cache, and Docker engine.
+
+services:
+  postgres:
+    mem_limit: 4096m
+    shm_size: 1024m
+    command:
+      - postgres
+      - -c
+      - shared_buffers=1024MB
+      - -c
+      - effective_cache_size=3GB
+      - -c
+      - work_mem=16MB
+      - -c
+      - maintenance_work_mem=512MB
+      - -c
+      - max_connections=150
+
+  pgbouncer:
+    mem_limit: 64m
+    environment:
+      DEFAULT_POOL_SIZE: "50"
+
+  rabbitmq:
+    mem_limit: 1024m
+    environment:
+      RABBITMQ_SERVER_ADDITIONAL_ERL_ARGS: "-rabbit vm_memory_high_watermark {absolute,536870912}"
+
+  minio:
+    mem_limit: 1024m
+
+  minio-init:
+    mem_limit: 64m
+
+  keycloak:
+    mem_limit: 2048m
+    environment:
+      JAVA_OPTS_KC_HEAP: "-XX:MaxRAMPercentage=60 -XX:InitialRAMPercentage=25 -XX:+ExitOnOutOfMemoryError"
+      KC_DB_POOL_MAX_SIZE: "30"
+
+  backend:
+    mem_limit: 6144m
+    environment:
+      JAVA_TOOL_OPTIONS: "-XX:MaxRAMPercentage=60 -XX:+ExitOnOutOfMemoryError"
+      DB_POOL: "40"
+
+  caddy:
+    mem_limit: 256m

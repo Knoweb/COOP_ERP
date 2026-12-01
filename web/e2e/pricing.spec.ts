@@ -300,51 +300,23 @@ test("entering a control price challenges with MFA step-up and automatically rep
   const tomorrow = colomboTomorrow();
   const gazetteRef = `2499/${Date.now().toString().slice(-4)}`;
 
-  // The local development realm (realm-dev.json) has no second-factor authenticator configured,
-  // and VITE_OIDC_STEP_UP_ACR_VALUES is empty. To verify the browser shell's StepUpReplay and
-  // PendingCommand recovery flow under real conditions, we simulate the 401 mfa.required challenge
-  // on the first POST attempt to /v1/pricing/control-prices. The shell intercepts this, preserves
-  // the command and its Idempotency-Key, redirects through Keycloak with prompt=login, and replays
-  // the pending mutation to completion. Backend test coverage independently proves that
-  // EnterControlPriceHandler requires MFA via @CommandHandler(permission = "prc.controlprice.enter", requiresMfa = true).
-  // The replayed POST is answered with 201 so the browser recovery flow is proven without
-  // inserting conflicting date ranges that would break repeat test runs and shelf-price tests.
+  // Trigger the step-up challenge on the first POST, then let the replayed POST hit the real backend.
   let challenged = false;
   await page.route("**/v1/pricing/control-prices", async (route) => {
     const request = route.request();
-    if (request.method() === "POST") {
-      if (!challenged) {
-        challenged = true;
-        return route.fulfill({
-          status: 401,
-          contentType: "application/problem+json",
-          headers: {
-            "access-control-allow-origin": request.headers()["origin"] ?? "*",
-            "access-control-allow-credentials": "true"
-          },
-          json: {
-            status: 401,
-            code: "mfa.required",
-            title: "MFA step-up required"
-          }
-        });
-      }
+    if (request.method() === "POST" && !challenged) {
+      challenged = true;
       return route.fulfill({
-        status: 201,
-        contentType: "application/json",
+        status: 401,
+        contentType: "application/problem+json",
         headers: {
           "access-control-allow-origin": request.headers()["origin"] ?? "*",
           "access-control-allow-credentials": "true"
         },
         json: {
-          controlPriceId: "01925b6a-0000-7000-8000-000000000099",
-          skuId: "01a12e4a-4d8d-7381-b4df-b91ccf070000",
-          ceilingPrice: 1250,
-          ceilingUomCode: "EA",
-          effectiveFrom: tomorrow,
-          effectiveTo: null,
-          gazetteReference: gazetteRef,
-          state: "FUTURE"
+          status: 401,
+          code: "mfa.required",
+          title: "MFA step-up required"
         }
       });
     }
@@ -363,13 +335,12 @@ test("entering a control price challenges with MFA step-up and automatically rep
   await page.getByLabel(text("pricing.column.from"), { exact: true }).fill(tomorrow);
   await page.getByLabel(text("pricing.column.gazette"), { exact: true }).fill(gazetteRef);
 
-  // Submit triggers 401 step-up challenge
+  // Submit triggers real 401 mfa.required step-up challenge from backend
   await page.getByRole("button", { name: text("pricing.gazette.submit"), exact: true }).click();
 
-  // Expect redirect to sign in again for step-up
-  const { expectSignInPage, signIn } = await import("./support/stack");
-  await expectSignInPage(page);
-  await signIn(page, officer);
+  // Complete real Keycloak TOTP step-up challenge
+  const { completeStepUp } = await import("./support/stack");
+  await completeStepUp(page, officer);
 
   // Replays command and reports success
   await expect(page.getByText(text("shell.stepup.done"), { exact: true })).toBeVisible({ timeout: 30_000 });

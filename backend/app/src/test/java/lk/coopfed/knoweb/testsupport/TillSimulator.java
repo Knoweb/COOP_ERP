@@ -198,6 +198,28 @@ public final class TillSimulator {
         return seq;
     }
 
+    /** Records a document bundle with canonical content_hash computed across document header and lines. */
+    public long recordBundle(String eventType, String aggregateType, UUID aggregateId, Map<String, Object> payload) {
+        return recordBundle(UUID.randomUUID(), eventType, aggregateType, aggregateId, payload);
+    }
+
+    /** Records a document bundle with explicit eventId and canonical content_hash. */
+    public long recordBundle(
+            UUID eventId, String eventType, String aggregateType, UUID aggregateId, Map<String, Object> payload) {
+        String hash = lk.coopfed.knoweb.kernel.internal.document.BundleHash.of(
+                json.valueToTree(payload.get("document")), json.valueToTree(payload.get("lines")));
+        payload.put("content_hash", hash);
+        long recorded = nextSeq++;
+        outbox.put(
+                recorded,
+                new TillEvent(eventId, eventType, recorded, now(), payload)
+                        .actorUserId(operator)
+                        .aggregateType(aggregateType)
+                        .aggregateId(aggregateId)
+                        .contentHash(hash));
+        return recorded;
+    }
+
     /** Records {@code count} harmless facts. */
     public void recordSales(int count) {
         for (int i = 0; i < count; i++) {

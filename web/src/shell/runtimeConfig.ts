@@ -20,6 +20,10 @@ export type RuntimeConfig = {
   stepUpAcrValues?: string;
   /** Where pre-signed file links point when that is not the app's own origin (openServerFile). */
   objectStoreOrigin?: string;
+  /** Deployment profile: "prod" | "demo" */
+  profile?: string;
+  /** Whether the sample hello module should be hidden */
+  hideHello?: boolean;
 };
 
 declare global {
@@ -48,8 +52,14 @@ function text(value: unknown): string | undefined {
 export function resolveConfig(
   page: RuntimeConfig = pageConfig(),
   env: BuildEnv = import.meta.env
-): Required<Omit<RuntimeConfig, "objectStoreOrigin">> {
-  return {
+): Required<Omit<RuntimeConfig, "objectStoreOrigin" | "profile" | "hideHello">> & {
+  profile?: string;
+  hideHello?: boolean;
+} {
+  const res: Required<Omit<RuntimeConfig, "objectStoreOrigin" | "profile" | "hideHello">> & {
+    profile?: string;
+    hideHello?: boolean;
+  } = {
     apiBase: text(page.apiBase) ?? text(env.VITE_API_BASE) ?? "http://localhost:8080",
     oidcAuthority: text(page.oidcAuthority) ?? text(env.VITE_OIDC_AUTHORITY) ?? "http://localhost:8085/realms/coop",
     oidcClientId: text(page.oidcClientId) ?? text(env.VITE_OIDC_CLIENT_ID) ?? "coop-erp-web",
@@ -58,4 +68,11 @@ export function resolveConfig(
         ? page.stepUpAcrValues.trim()
         : (text(env.VITE_OIDC_STEP_UP_ACR_VALUES) ?? "")
   };
+  if (typeof page.profile === "string" && page.profile.trim() !== "") {
+    res.profile = page.profile.trim();
+  }
+  if (typeof page.hideHello === "boolean") {
+    res.hideHello = page.hideHello;
+  }
+  return res;
 }

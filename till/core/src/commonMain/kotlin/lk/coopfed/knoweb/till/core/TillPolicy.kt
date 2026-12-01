@@ -16,6 +16,8 @@ data class TillPolicy(
     val pinLockFor: Duration = 15.minutes,
     /** Default 2 minutes idle before screen lock (kernel seed till.idle_lock default PT2M; FR-SEC-070, T-09). */
     val idleLock: Duration = 2.minutes,
+    /** Default 3 minutes idle before screen lock in shop management mode (doc 26 §3.7). */
+    val shopMgmtIdleLock: Duration = 3.minutes,
     /** S8, DR-3: acknowledged facts are kept 7 days (config sync.outbox.retention_days). */
     val outboxRetention: Duration = 7.days,
     /** Doc 32 section 5.2: warn after 3 days without a verified snapshot (config pos.snapshot_staleness_days). */
@@ -36,6 +38,7 @@ data class TillPolicy(
         outboxRetention = config["sync.outbox.retention_days"]?.toLongOrNull()?.takeIf { it >= 1 }?.days ?: outboxRetention,
         snapshotStaleness = config["pos.snapshot_staleness_days"]?.toLongOrNull()?.takeIf { it >= 1 }?.days ?: snapshotStaleness,
         idleLock = config["till.idle_lock"]?.let { parseDuration(it) }?.takeIf { it.isPositive() } ?: idleLock,
+        shopMgmtIdleLock = config["till.shop_mgmt_idle_lock"]?.let { parseDuration(it) }?.takeIf { it.isPositive() } ?: shopMgmtIdleLock,
         parkedSaleMaxAge = config["pos.parked_sale_max_age"]?.let { parseDuration(it) }
             ?.takeIf { it.isPositive() } ?: parkedSaleMaxAge,
     )
@@ -45,6 +48,23 @@ data class TillPolicy(
         const val SUPERVISOR_PERMISSION = "pos.session.manage"
         /** The permission (Cashier, Supervisor) required to open a session and issue sale receipts. */
         const val RECEIPT_ISSUE_PERMISSION = "pos.receipt.issue"
+
+        /** Permissions for offline shop operations (doc 24A §8, doc 25A §8, doc 26 §3.7). */
+        const val GRN_CONFIRM_PERMISSION = "shop.grn.confirm"
+        const val COUNT_RECORD_PERMISSION = "shop.count.record"
+        const val WRITEOFF_REQUEST_PERMISSION = "inv.writeoff.request"
+        const val REPACK_EXECUTE_PERMISSION = "inv.repack.execute"
+        const val TRANSFER_ISSUE_PERMISSION = "inv.transfer.issue"
+
+        /** Roles holding any of these permissions may enter shop management mode (doc 26 §3.7). */
+        val SHOP_MGMT_PERMISSIONS = setOf(
+            SUPERVISOR_PERMISSION,
+            GRN_CONFIRM_PERMISSION,
+            COUNT_RECORD_PERMISSION,
+            WRITEOFF_REQUEST_PERMISSION,
+            REPACK_EXECUTE_PERMISSION,
+            TRANSFER_ISSUE_PERMISSION,
+        )
 
         /**
          * Parses a duration string, supporting ISO-8601 (e.g. "PT2M", "PT30S"), standard duration text
