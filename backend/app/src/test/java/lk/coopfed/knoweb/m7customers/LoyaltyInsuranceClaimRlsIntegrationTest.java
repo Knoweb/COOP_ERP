@@ -40,12 +40,10 @@ class LoyaltyInsuranceClaimRlsIntegrationTest extends PostgresIntegrationTest {
 
         jdbc.update(
                 """
-                insert into customers.customer (customer_id, owner_entity_id, customer_code, full_name, status, created_at, updated_at)
-                values (?, ?, ?, 'Member A', 'ACTIVE', now(), now())
+                insert into customers.customer (customer_id, display_name, language)
+                values (?, 'Member A', 'en')
                 """,
-                customerId,
-                societyA,
-                "MEM-" + customerId.toString().substring(0, 8));
+                customerId);
 
         jdbc.update(
                 """

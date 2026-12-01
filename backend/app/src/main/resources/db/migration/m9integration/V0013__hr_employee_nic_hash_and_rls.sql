@@ -9,6 +9,8 @@ ALTER TABLE integration.hr_employee
 ALTER TABLE integration.hr_employee
     DROP COLUMN IF EXISTS nic;
 
+GRANT UPDATE (nic_hash, nic_key_id, nic_last4) ON integration.hr_employee TO app_rw;
+
 -- Restrict HR/attendance/overtime/payroll tables to OWN entity only (no cross-society access)
 DROP POLICY IF EXISTS fed_view ON integration.hr_employee;
 DROP POLICY IF EXISTS ext_view ON integration.hr_employee;

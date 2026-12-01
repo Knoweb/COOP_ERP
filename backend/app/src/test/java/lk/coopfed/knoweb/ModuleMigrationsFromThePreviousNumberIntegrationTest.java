@@ -204,7 +204,8 @@ class ModuleMigrationsFromThePreviousNumberIntegrationTest extends PostgresInteg
                 // Wave 3 (M7M8M9-04): m7customers V0005 replaces the re-key functions in place.
                 // PGL-M3-01: m7customers V0006 adds regional registration & centralized loyalty.
                 // PGL-M3-03: m7customers V0007 adds loyalty rewards & insurance.
-                .containsEntry("m7customers", 7)
+                // W5-09: m7customers V0008 restricts insurance claim RLS to OWN society.
+                .containsEntry("m7customers", 8)
                 .containsEntry("m8reporting", 11);
 
         // What the new numbers leave in place, read from the catalogue.

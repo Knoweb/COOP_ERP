@@ -65,10 +65,18 @@ class HrEmployeeNicAndRlsIntegrationTest extends PostgresIntegrationTest {
                         ownA));
 
         // 1. Database stores nic_hash + nic_last4, never clear-text NIC
-        String storedHash = jdbc.queryForObject(
-                "select nic_hash from integration.hr_employee where employee_id = ?", String.class, employeeId);
-        String storedLast4 = jdbc.queryForObject(
-                "select nic_last4 from integration.hr_employee where employee_id = ?", String.class, employeeId);
+        String storedHash = inScope(
+                ownA,
+                () -> jdbc.queryForObject(
+                        "select nic_hash from integration.hr_employee where employee_id = ?",
+                        String.class,
+                        employeeId));
+        String storedLast4 = inScope(
+                ownA,
+                () -> jdbc.queryForObject(
+                        "select nic_last4 from integration.hr_employee where employee_id = ?",
+                        String.class,
+                        employeeId));
         assertThat(storedHash).isNotBlank().doesNotContain(rawNic);
         assertThat(storedLast4).isEqualTo("5678");
 
