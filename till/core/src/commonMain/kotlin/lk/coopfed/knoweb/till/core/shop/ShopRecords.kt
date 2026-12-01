@@ -27,6 +27,8 @@ data class ShopDocumentLine(
     val damagedQty: Qty? = null,
     val expectedQty: Qty? = null,
     val countedQty: Qty? = null,
+    val expiryDate: LocalDate? = null,
+    val printedMrp: Money? = null,
     val condition: String? = null,
     val skipped: Boolean = false,
     val skipReason: String? = null,
@@ -161,6 +163,8 @@ data class GrnLineInput(
     val damagedQty: Qty = Qty.ZERO,
     val expectedQty: Qty? = null,
     val unitCost: Money = Money.ZERO,
+    val expiryDate: LocalDate? = null,
+    val printedMrp: Money? = null,
 )
 
 data class GrnOperationInput(
@@ -168,10 +172,110 @@ data class GrnOperationInput(
     val supplierId: String? = null,
     val dropId: String? = null,
     val deliveryDocumentId: String? = null,
+    val deliveryNoteNo: String? = null,
+    val supplierRef: String? = null,
     val attachments: List<ShopAttachmentReference> = emptyList(),
     val countedBy: String? = null,
     val confirmedBy: String? = null,
 )
+
+/** Discrepancy classification matching M4 DiscrepancyDetector (doc 24 §3.3, 24A §6.1). */
+enum class GrnDiscrepancyKind {
+    MATCH,
+    SHORT,
+    OVER,
+    DAMAGED,
+    MIXED,
+}
+
+data class GrnLineDiscrepancy(
+    val goodQty: Qty,
+    val varianceQty: Qty?,
+    val kind: GrnDiscrepancyKind,
+)
+
+data class GrnReviewSummary(
+    val lineCount: Int,
+    val totalExpectedQty: Qty,
+    val totalReceivedQty: Qty,
+    val totalGoodQty: Qty,
+    val totalDamagedQty: Qty,
+    val discrepancyLineCount: Int,
+    val overallDiscrepancy: GrnDiscrepancyKind,
+    val totalNetCost: Money,
+)
+
+object GrnCalculations {
+    private val uuidRegex = Regex("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
+
+    fun isValidUuid(value: String): Boolean = uuidRegex.matches(value.trim())
+
+    fun lineDiscrepancy(line: GrnLineInput): GrnLineDiscrepancy {
+        val good = Qty((line.receivedQty.milli - line.damagedQty.milli).coerceAtLeast(0L))
+        val variance = line.expectedQty?.let { Qty(line.receivedQty.milli - it.milli) }
+        val isShort = variance != null && variance.milli < 0L
+        val isOver = variance != null && variance.milli > 0L
+        val isDamaged = line.damagedQty.milli > 0L
+        val activeKinds = (if (isShort) 1 else 0) + (if (isOver) 1 else 0) + (if (isDamaged) 1 else 0)
+        val kind = when {
+            activeKinds > 1 -> GrnDiscrepancyKind.MIXED
+            isShort -> GrnDiscrepancyKind.SHORT
+            isOver -> GrnDiscrepancyKind.OVER
+            isDamaged -> GrnDiscrepancyKind.DAMAGED
+            else -> GrnDiscrepancyKind.MATCH
+        }
+        return GrnLineDiscrepancy(goodQty = good, varianceQty = variance, kind = kind)
+    }
+
+    fun reviewSummary(lines: List<GrnLineInput>): GrnReviewSummary {
+        var totalExpected = 0L
+        var totalReceived = 0L
+        var totalGood = 0L
+        var totalDamaged = 0L
+        var discrepancyLines = 0
+        var hasShort = false
+        var hasOver = false
+        var hasDamaged = false
+        var netCost = Money.ZERO
+
+        for (line in lines) {
+            totalExpected += line.expectedQty?.milli ?: 0L
+            totalReceived += line.receivedQty.milli
+            totalDamaged += line.damagedQty.milli
+            val disc = lineDiscrepancy(line)
+            totalGood += disc.goodQty.milli
+            if (disc.kind != GrnDiscrepancyKind.MATCH) {
+                discrepancyLines++
+            }
+            if (disc.varianceQty != null) {
+                if (disc.varianceQty.milli < 0L) hasShort = true
+                if (disc.varianceQty.milli > 0L) hasOver = true
+            }
+            if (line.damagedQty.milli > 0L) hasDamaged = true
+            netCost += line.unitCost * line.receivedQty
+        }
+
+        val kindCount = (if (hasShort) 1 else 0) + (if (hasOver) 1 else 0) + (if (hasDamaged) 1 else 0)
+        val overall = when {
+            kindCount > 1 -> GrnDiscrepancyKind.MIXED
+            hasShort -> GrnDiscrepancyKind.SHORT
+            hasOver -> GrnDiscrepancyKind.OVER
+            hasDamaged -> GrnDiscrepancyKind.DAMAGED
+            else -> GrnDiscrepancyKind.MATCH
+        }
+
+        return GrnReviewSummary(
+            lineCount = lines.size,
+            totalExpectedQty = Qty(totalExpected),
+            totalReceivedQty = Qty(totalReceived),
+            totalGoodQty = Qty(totalGood),
+            totalDamagedQty = Qty(totalDamaged),
+            discrepancyLineCount = discrepancyLines,
+            overallDiscrepancy = overall,
+            totalNetCost = netCost,
+        )
+    }
+}
 
 data class StockCountLineInput(
     val skuId: String,

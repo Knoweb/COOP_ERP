@@ -54,6 +54,15 @@ object ShopBundleBuilder {
         ids: IdGenerator = defaultIds,
     ): ShopOperationBundle {
         require(input.lines.isNotEmpty()) { "GRN must have at least one line" }
+        input.supplierId?.let {
+            require(GrnCalculations.isValidUuid(it)) { "Supplier ID must be a valid UUID" }
+        }
+        input.dropId?.let {
+            require(GrnCalculations.isValidUuid(it)) { "Drop ID must be a valid UUID" }
+        }
+        input.deliveryDocumentId?.let {
+            require(GrnCalculations.isValidUuid(it)) { "Delivery document ID must be a valid UUID" }
+        }
         val now = clockReading.occurredAt
         val issuedEpochSeconds = Times.wholeSecond(now).epochSeconds
         val issuedLocal = Times.local(clockReading.rawInstant, zone)
@@ -61,8 +70,15 @@ object ShopBundleBuilder {
 
         var totalNet = Money.ZERO
         val lines = input.lines.mapIndexed { idx, line ->
+            require(line.skuId.isNotBlank()) { "SKU is required on GRN line ${idx + 1}" }
             require(line.receivedQty >= Qty.ZERO) { "Received quantity cannot be negative" }
             require(line.damagedQty >= Qty.ZERO) { "Damaged quantity cannot be negative" }
+            require(line.damagedQty <= line.receivedQty) { "Damaged quantity cannot exceed received quantity" }
+            require(line.expectedQty == null || line.expectedQty >= Qty.ZERO) { "Expected quantity cannot be negative" }
+            require(line.unitCost >= Money.ZERO) { "Unit cost cannot be negative" }
+            require(line.printedMrp == null || line.printedMrp > Money.ZERO) { "Printed MRP must be positive" }
+            val trimmedBatchNo = line.batchNo?.trim()?.takeIf { it.isNotEmpty() }
+            require(trimmedBatchNo == null || trimmedBatchNo.length <= 40) { "Batch number cannot exceed 40 characters" }
             val lineNo = idx + 1
             val lineTotal = line.unitCost * line.receivedQty
             totalNet += lineTotal
@@ -71,7 +87,7 @@ object ShopBundleBuilder {
                 lineId = ids.next(),
                 skuId = line.skuId,
                 batchId = line.batchId,
-                batchNo = line.batchNo,
+                batchNo = trimmedBatchNo,
                 uomCode = line.uomCode,
                 qty = line.receivedQty,
                 unitPrice = line.unitCost,
@@ -80,6 +96,8 @@ object ShopBundleBuilder {
                 receivedQty = line.receivedQty,
                 damagedQty = line.damagedQty,
                 expectedQty = line.expectedQty,
+                expiryDate = line.expiryDate,
+                printedMrp = line.printedMrp,
                 condition = if (line.damagedQty > Qty.ZERO && line.receivedQty == Qty.ZERO) "DAMAGED" else "GOOD",
             )
         }
@@ -116,9 +134,12 @@ object ShopBundleBuilder {
             put("document", docJson)
             put("lines", linesJson)
             put("grn", buildJsonObject {
-                input.dropId?.let { put("drop_id", it) }
-                input.supplierId?.let { put("supplier_id", it) }
-                input.deliveryDocumentId?.let { put("delivery_document_id", it) }
+                input.dropId?.trim()?.takeIf { it.isNotEmpty() }?.let { put("drop_id", it) }
+                input.supplierId?.trim()?.takeIf { it.isNotEmpty() }?.let { put("supplier_id", it) }
+                input.deliveryDocumentId?.trim()?.takeIf { it.isNotEmpty() }?.let { put("delivery_document_id", it) }
+                // assumes doc 10 E-09: direct-drop / local supply captured with DN ref or supplier ref when expected_drop is absent; avoid 'name' key per OutboxWriter.FORBIDDEN_WORDS
+                input.deliveryNoteNo?.trim()?.takeIf { it.isNotEmpty() }?.let { put("delivery_note_no", it) }
+                input.supplierRef?.trim()?.takeIf { it.isNotEmpty() }?.let { put("supplier_ref", it) }
                 put("received_on", businessDate.toString())
                 put("counted_by", input.countedBy ?: operatorUserId)
                 put("confirmed_by", input.confirmedBy ?: operatorUserId)
@@ -926,10 +947,17 @@ object ShopBundleBuilder {
         for (line in lines) {
             add(buildJsonObject {
                 put("line_no", line.lineNo)
+                put("line_id", line.lineId)
                 put("sku_id", line.skuId)
                 line.batchId?.let { put("batch_id", it) }
+                line.batchNo?.let { put("batch_no", it) }
                 put("uom_code", line.uomCode)
                 put("qty", line.qty.plain())
+                line.expectedQty?.let { put("expected_qty", it.plain()) }
+                line.receivedQty?.let { put("received_qty", it.plain()) }
+                line.damagedQty?.let { put("damaged_qty", it.plain()) }
+                line.expiryDate?.let { put("expiry_date", it.toString()) }
+                line.printedMrp?.let { put("printed_mrp", it.plain()) }
                 put("unit_price", line.unitPrice.plain())
                 put("tax_amount", "0.00")
                 put("line_total", line.lineTotal.plain())

@@ -132,6 +132,9 @@ fun seedIsolatedTill(homeDir: Path, positionNo: Int, isPrimary: Boolean) {
                     put("short_name_si", "සම්බා සහල් 5kg")
                     put("base_uom_code", "EA")
                     put("sold_by_weight", false)
+                    put("batch_tracked", true)
+                    put("expiry_tracked", true)
+                    put("has_printed_mrp", true)
                     putJsonArray("barcodes") { add(buildJsonObject { put("barcode", "4790000000013") }) }
                 },
             ),
@@ -146,6 +149,9 @@ fun seedIsolatedTill(homeDir: Path, positionNo: Int, isPrimary: Boolean) {
                     put("short_name_si", "මයිසූර් පරිප්පු 1kg")
                     put("base_uom_code", "EA")
                     put("sold_by_weight", false)
+                    put("batch_tracked", true)
+                    put("expiry_tracked", false)
+                    put("has_printed_mrp", false)
                     putJsonArray("barcodes") { add(buildJsonObject { put("barcode", "4790000000020") }) }
                 },
             ),
@@ -160,6 +166,9 @@ fun seedIsolatedTill(homeDir: Path, positionNo: Int, isPrimary: Boolean) {
                     put("short_name_si", "සුදු සීනි 1kg")
                     put("base_uom_code", "EA")
                     put("sold_by_weight", false)
+                    put("batch_tracked", false)
+                    put("expiry_tracked", false)
+                    put("has_printed_mrp", false)
                     putJsonArray("barcodes") { add(buildJsonObject { put("barcode", "4790000000037") }) }
                 },
             ),
@@ -239,7 +248,7 @@ fun seedIsolatedTill(homeDir: Path, positionNo: Int, isPrimary: Boolean) {
     println("  - Nimali Jayawardena (Cashier): PIN 1234 [Sales Only / Shop Management Restricted]")
     println("  - Trial Cashier: One-click sign-in button [Shop Management Authorized]")
     println("Demo SKUs in catalogue:")
-    println("  - 4790000000013: Samba Rice 5kg (LKR 1,250.00)")
-    println("  - 4790000000020: Mysore Dhal 1kg (LKR 385.50)")
-    println("  - 4790000000037: White Sugar 1kg (LKR 250.00)")
+    println("  - 4790000000013 (RICE): Samba Rice 5kg (LKR 1,250.00) [Batch + Expiry + Printed MRP required on GRN]")
+    println("  - 4790000000020 (DHAL): Mysore Dhal 1kg (LKR 385.50) [Batch required on GRN; Expiry/MRP optional]")
+    println("  - 4790000000037 (SUGR): White Sugar 1kg (LKR 250.00) [Batch/Expiry/MRP optional on GRN]")
 }

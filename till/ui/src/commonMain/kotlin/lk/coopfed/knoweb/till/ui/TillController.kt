@@ -36,10 +36,13 @@ import lk.coopfed.knoweb.till.core.sale.Basket
 import lk.coopfed.knoweb.till.core.sale.BasketLine
 import lk.coopfed.knoweb.till.core.sale.TenderTooSmall
 import lk.coopfed.knoweb.till.core.session.ZReport
+import lk.coopfed.knoweb.till.core.shop.GrnOperationInput
 import lk.coopfed.knoweb.till.core.shop.RepackOperationInput
+import lk.coopfed.knoweb.till.core.shop.ShopOperationBundle
 import lk.coopfed.knoweb.till.core.shop.StockCountOperationInput
 import lk.coopfed.knoweb.till.core.shop.StockTransferOperationInput
 import lk.coopfed.knoweb.till.core.shop.WriteOffOperationInput
+import lk.coopfed.knoweb.till.core.snapshot.ExpectedDrop
 import lk.coopfed.knoweb.till.core.snapshot.Item
 import lk.coopfed.knoweb.till.core.snapshot.Operator
 import lk.coopfed.knoweb.till.core.snapshot.SnapshotRejected
@@ -60,6 +63,7 @@ enum class Screen {
     Z_REPORT,
     LOCKED,
     SHOP_MGMT_HOME,
+    SHOP_GRN,
     SHOP_COUNT,
     SHOP_WRITEOFF,
     SHOP_REPACK,
@@ -169,6 +173,7 @@ class TillController(
         op.userId == service.trialOperatorId() || op.permissions.any { it in TillPolicy.SHOP_MGMT_PERMISSIONS }
     } ?: false
     val currentMode: String get() = service.currentMode
+    val expectedDrops: List<ExpectedDrop> get() = service.catalogue.expectedDrops
     /** The shop's time zone, for times shown on screen. */
     val zoneForScreens: TimeZone get() = zone
 
@@ -354,6 +359,11 @@ class TillController(
         say("Returned to Sales Mode")
     }
 
+    fun openShopGrnScreen() {
+        recordActivity()
+        screen = Screen.SHOP_GRN
+    }
+
     fun openShopCountScreen() {
         recordActivity()
         screen = Screen.SHOP_COUNT
@@ -377,6 +387,26 @@ class TillController(
     fun backToShopMgmtHome() {
         recordActivity()
         screen = Screen.SHOP_MGMT_HOME
+    }
+
+    fun newGrnDraftOperationId(): String = service.newOperationId()
+
+    fun submitGrn(
+        input: GrnOperationInput,
+        operationId: String? = null,
+        onDone: (ShopOperationBundle) -> Unit = {},
+    ) = act {
+        recordActivity()
+        if (lines.isNotEmpty()) {
+            throw TillRefusal("Park or clear the current sale before confirming a GRN")
+        }
+        if (!isPrimaryTill) {
+            throw NotPrimaryTill("Location-series operations can only be issued on the primary till. This device is a secondary till.")
+        }
+        val bundle = service.recordGrn(input, operationId)
+        onDone(bundle)
+        say("GRN confirmed: ${bundle.document.docNumberDisplay}")
+        syncSoon()
     }
 
     fun submitStockCount(input: StockCountOperationInput, onDone: () -> Unit = {}) = act {

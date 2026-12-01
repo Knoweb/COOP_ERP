@@ -17,6 +17,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
 import lk.coopfed.knoweb.till.core.CountingIds
 import lk.coopfed.knoweb.till.core.FakeCentral
 import lk.coopfed.knoweb.till.core.FakeSignatures
@@ -31,7 +32,9 @@ import lk.coopfed.knoweb.till.core.TillService
 import lk.coopfed.knoweb.till.core.money.Money
 import lk.coopfed.knoweb.till.core.money.Qty
 import lk.coopfed.knoweb.till.core.port.PinVerifier
+import lk.coopfed.knoweb.till.core.snapshot.Catalogue
 import lk.coopfed.knoweb.till.core.snapshot.SnapshotRow
+import lk.coopfed.knoweb.till.core.snapshot.SnapshotState
 import lk.coopfed.knoweb.till.core.snapshot.SnapshotVerifier
 
 class ShopManagementModeTest {
@@ -386,5 +389,222 @@ class ShopManagementModeTest {
         assertTrue(outbox.any { it.eventType == "writeoff.requested.v1" })
         assertTrue(outbox.any { it.eventType == "repack.executed.v1" })
         assertTrue(outbox.any { it.eventType == "transfer.issued.v1" })
+    }
+
+    @Test
+    fun grn_enforcesTrackingFlagsDamagedGuardPermissionAndSecondaryTill() = runTest {
+        val trackedSkuId = "0190f0de-0000-7000-8000-0000000a0999"
+        val trackedSku = SnapshotRow(
+            "sku", trackedSkuId, null,
+            buildJsonObject {
+                put("sku_code", "MILK")
+                put("status", "ACTIVE")
+                put("short_name_en", "Milk Powder 400g")
+                put("base_uom_code", "EA")
+                put("sold_by_weight", false)
+                put("batch_tracked", true)
+                put("expiry_tracked", true)
+                put("has_printed_mrp", true)
+            },
+        )
+        val cashierOnly = Samples.operator(
+            pinHash = "pin:1111",
+            id = "0190f0de-0000-7000-8000-000000000201",
+            name = "Cashier Only",
+            permissions = listOf(TillPolicy.RECEIPT_ISSUE_PERMISSION),
+        )
+        val grnManager = Samples.operator(
+            pinHash = "pin:2222",
+            id = "0190f0de-0000-7000-8000-000000000202",
+            name = "GRN Receiver",
+            permissions = listOf(TillPolicy.GRN_CONFIRM_PERMISSION, TillPolicy.RECEIPT_ISSUE_PERMISSION),
+        )
+
+        val f = createFixture(
+            primaryTill = true,
+            operators = listOf(cashierOnly, grnManager),
+        )
+        f.central.enrolAnswer = createEnrolAnswer(primaryTill = true)
+        val fixtureWithSku = TillFixture(
+            operators = listOf(cashierOnly, grnManager),
+            extraRows = listOf(trackedSku),
+            primaryTill = true,
+        )
+        val s = fixtureWithSku.enrolled()
+        val cashierOp = s.service.catalogue.operators.first { it.userId == cashierOnly.rowId }
+        val managerOp = s.service.catalogue.operators.first { it.userId == grnManager.rowId }
+        s.service.signIn(cashierOp, "1111")
+
+        // Unauthorized cashier is refused
+        assertFailsWith<TillRefusal> {
+            s.service.recordGrn(
+                GrnOperationInput(
+                    deliveryNoteNo = "DN-01",
+                    lines = listOf(
+                        GrnLineInput(
+                            skuId = trackedSkuId,
+                            batchNo = "B1",
+                            uomCode = "EA",
+                            receivedQty = Qty.of(2),
+                            expiryDate = LocalDate(2027, 12, 31),
+                            printedMrp = Money.parse("550.00"),
+                        ),
+                    ),
+                ),
+            )
+        }
+
+        // Sign in authorized GRN receiver
+        s.service.signOut()
+        s.service.signIn(managerOp, "2222")
+
+        // Missing batch_no on batch_tracked SKU -> refused
+        assertFailsWith<TillRefusal> {
+            s.service.recordGrn(
+                GrnOperationInput(
+                    deliveryNoteNo = "DN-01",
+                    lines = listOf(
+                        GrnLineInput(
+                            skuId = trackedSkuId,
+                            uomCode = "EA",
+                            receivedQty = Qty.of(2),
+                            expiryDate = LocalDate(2027, 12, 31),
+                            printedMrp = Money.parse("550.00"),
+                        ),
+                    ),
+                ),
+            )
+        }
+
+        // Missing expiry_date on expiry_tracked SKU -> refused
+        assertFailsWith<TillRefusal> {
+            s.service.recordGrn(
+                GrnOperationInput(
+                    deliveryNoteNo = "DN-01",
+                    lines = listOf(
+                        GrnLineInput(
+                            skuId = trackedSkuId,
+                            batchNo = "B1",
+                            uomCode = "EA",
+                            receivedQty = Qty.of(2),
+                            printedMrp = Money.parse("550.00"),
+                        ),
+                    ),
+                ),
+            )
+        }
+
+        // Missing printed_mrp on has_printed_mrp SKU -> refused
+        assertFailsWith<TillRefusal> {
+            s.service.recordGrn(
+                GrnOperationInput(
+                    deliveryNoteNo = "DN-01",
+                    lines = listOf(
+                        GrnLineInput(
+                            skuId = trackedSkuId,
+                            batchNo = "B1",
+                            uomCode = "EA",
+                            receivedQty = Qty.of(2),
+                            expiryDate = LocalDate(2027, 12, 31),
+                        ),
+                    ),
+                ),
+            )
+        }
+
+        // Damaged > received -> refused
+        assertFailsWith<TillRefusal> {
+            s.service.recordGrn(
+                GrnOperationInput(
+                    deliveryNoteNo = "DN-01",
+                    lines = listOf(
+                        GrnLineInput(
+                            skuId = trackedSkuId,
+                            batchNo = "B1",
+                            uomCode = "EA",
+                            receivedQty = Qty.of(2),
+                            damagedQty = Qty.of(3),
+                            expiryDate = LocalDate(2027, 12, 31),
+                            printedMrp = Money.parse("550.00"),
+                        ),
+                    ),
+                ),
+            )
+        }
+
+        // Valid GRN succeeds and queues grn.confirmed.v1
+        val grnBundle = s.service.recordGrn(
+            GrnOperationInput(
+                deliveryNoteNo = "DN-01",
+                supplierRef = "SUP-DAIRY-01",
+                lines = listOf(
+                    GrnLineInput(
+                        skuId = trackedSkuId,
+                        batchNo = "B1",
+                        uomCode = "EA",
+                        expectedQty = Qty.of(5),
+                        receivedQty = Qty.of(4),
+                        damagedQty = Qty.of(1),
+                        unitCost = Money.parse("480.00"),
+                        expiryDate = LocalDate(2027, 12, 31),
+                        printedMrp = Money.parse("550.00"),
+                    ),
+                ),
+            ),
+        )
+        assertEquals("GRN", grnBundle.document.docTypeCode)
+        assertTrue(s.store.pendingOutbox(100).any { it.eventType == "grn.confirmed.v1" })
+
+        // Secondary till blocks GRN
+        val secondary = createFixture(primaryTill = false).signedInWithSession()
+        assertFailsWith<NotPrimaryTill> {
+            secondary.service.recordGrn(
+                GrnOperationInput(
+                    deliveryNoteNo = "DN-02",
+                    lines = listOf(GrnLineInput(skuId = Samples.SKU_RICE, uomCode = "EA", receivedQty = Qty.of(1))),
+                ),
+            )
+        }
+    }
+
+    @Test
+    fun expectedDropSnapshot_parsesTypedDropsAndLines() {
+        val dropRow = SnapshotRow(
+            "expected_drop", "0190f0de-0000-7000-8000-0000000f0001", null,
+            buildJsonObject {
+                put("drop_id", "0190f0de-0000-7000-8000-0000000f0001")
+                put("dn_number", "DN-2026-500")
+                put("seller_entity_id", "0190f0de-0000-7000-8000-000000000555")
+                put("seller_name", "National Wholesale")
+                putJsonArray("lines") {
+                    add(
+                        buildJsonObject {
+                            put("sku_id", Samples.SKU_RICE)
+                            put("uom_code", "EA")
+                            put("dispatched_qty", "20.000")
+                            put("batch_no", "B-W500")
+                            put("expiry_date", "2027-09-30")
+                            put("printed_mrp", "1250.00")
+                        },
+                    )
+                }
+            },
+        )
+        val catalogue = Catalogue(
+            SnapshotState(
+                1L,
+                mapOf("expected_drop" to mapOf(dropRow.rowId to dropRow)),
+                emptyList(),
+            ),
+        )
+        assertEquals(1, catalogue.expectedDrops.size)
+        val drop = catalogue.expectedDrops[0]
+        assertEquals("DN-2026-500", drop.dnNumber)
+        assertEquals("National Wholesale", drop.sellerName)
+        assertEquals(1, drop.lines.size)
+        assertEquals(Qty.of(20), drop.lines[0].dispatchedQty)
+        assertEquals("B-W500", drop.lines[0].batchNo)
+        assertEquals(LocalDate(2027, 9, 30), drop.lines[0].expiryDate)
+        assertEquals(Money.parse("1250.00"), drop.lines[0].printedMrp)
     }
 }
