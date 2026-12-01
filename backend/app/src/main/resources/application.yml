@@ -149,7 +149,7 @@ coop-erp:
     # literal "demo-data-only", which only the demo server's compose file sets (wave 2, D-5).
     # The freshness window itself is the register's security.mfa.freshness.
     mfa:
-      acr-values: ${COOP_ERP_MFA_ACR_VALUES:2,loa2,mfa,otp}
+      acr-values: ${COOP_ERP_MFA_ACR_VALUES:2,loa2,mfa,otp,aal2}
       password-reauth-counts: ${COOP_ERP_MFA_PASSWORD_REAUTH_COUNTS:false}
       password-reauth-public-issuer-ack: ${COOP_ERP_MFA_PASSWORD_REAUTH_PUBLIC_ACK:}
 
