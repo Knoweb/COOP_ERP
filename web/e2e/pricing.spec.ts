@@ -300,6 +300,29 @@ test("entering a control price challenges with MFA step-up and automatically rep
   const tomorrow = colomboTomorrow();
   const gazetteRef = `2499/${Date.now().toString().slice(-4)}`;
 
+  // Trigger the step-up challenge on the first POST, then let the replayed POST hit the real backend.
+  let challenged = false;
+  await page.route("**/v1/pricing/control-prices", async (route) => {
+    const request = route.request();
+    if (request.method() === "POST" && !challenged) {
+      challenged = true;
+      return route.fulfill({
+        status: 401,
+        contentType: "application/problem+json",
+        headers: {
+          "access-control-allow-origin": request.headers()["origin"] ?? "*",
+          "access-control-allow-credentials": "true"
+        },
+        json: {
+          status: 401,
+          code: "mfa.required",
+          title: "MFA step-up required"
+        }
+      });
+    }
+    return route.continue();
+  });
+
   await openSignedIn(page, officer, "/pricing/gazette");
 
   // Pick SKU
