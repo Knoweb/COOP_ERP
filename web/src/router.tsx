@@ -27,13 +27,13 @@ function SignOutSidebar() {
   const t = useT();
   if (!session) return null;
   return (
-        <button
-          type="button"
-          className="btn-signout"
-          onClick={session.signOut}
-          title={t("shell.auth.sign_out").text}
-          aria-label={t("shell.auth.sign_out").text}
-        >
+    <button
+      type="button"
+      className="btn-signout"
+      onClick={session.signOut}
+      title={t("shell.auth.sign_out").text}
+      aria-label={t("shell.auth.sign_out").text}
+    >
       <svg viewBox="0 0 24 24" width="16" height="16" stroke="currentColor" strokeWidth="2" fill="none" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
         <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path>
         <polyline points="16 17 21 12 16 7"></polyline>

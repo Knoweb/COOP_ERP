@@ -89,7 +89,7 @@ public class JwtClaimsMapper {
     public JwtClaimsMapper(
             UserScopes userScopes,
             DeviceScopes deviceScopes,
-            @Value("${coop-erp.security.mfa.acr-values:2,loa2,mfa,otp}") List<String> secondFactorAcr,
+            @Value("${coop-erp.security.mfa.acr-values:2,loa2,mfa,otp,aal2}") List<String> secondFactorAcr,
             @Value("${coop-erp.security.mfa.password-reauth-counts:false}") boolean passwordReauthCounts,
             @Value("${coop-erp.security.oidc.issuer:}") String issuer,
             @Value("${coop-erp.security.mfa.password-reauth-public-issuer-ack:}") String publicIssuerAck) {
@@ -125,7 +125,7 @@ public class JwtClaimsMapper {
 
     /** The production rule: only an acr or amr that names a second factor counts. */
     JwtClaimsMapper(UserScopes userScopes, DeviceScopes deviceScopes) {
-        this(userScopes, deviceScopes, List.of("2", "loa2", "mfa", "otp"), false);
+        this(userScopes, deviceScopes, List.of("2", "loa2", "mfa", "otp", "aal2"), false);
     }
 
     /** An issuer on this machine or on a development host name (localhost, *.localhost, *.test). */
