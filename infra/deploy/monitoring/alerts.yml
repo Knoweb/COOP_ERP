@@ -1,0 +1,74 @@
+groups:
+  - name: coop-erp-production
+    rules:
+      - alert: SiteUnreachable
+        expr: probe_success{job="blackbox-http"} == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Site unreachable from outside ({{ $labels.instance }})"
+          description: "External 1-minute HTTP probe failed for {{ $labels.instance }} for more than 2 minutes."
+
+      - alert: ServiceUnhealthy
+        expr: up{job=~"coop-erp-backend|keycloak|postgres"} == 0 or probe_http_status_code{job="blackbox-http"} != 200
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Backend, Keycloak, or PostgreSQL unhealthy ({{ $labels.instance }})"
+          description: "Service health check failed for {{ $labels.instance }}."
+
+      - alert: DiskUsageHigh
+        expr: (1 - node_filesystem_avail_bytes{fstype!~"tmpfs|overlay"} / node_filesystem_size_bytes{fstype!~"tmpfs|overlay"}) * 100 > 80
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Disk usage above 80% on {{ $labels.mountpoint }}"
+          description: "Filesystem {{ $labels.mountpoint }} is more than 80% full."
+
+      - alert: BackupMissingOrFailed
+        expr: (time() - coop_erp_backup_last_success_timestamp_seconds) > 93600 or coop_erp_backup_last_status == 0
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Last night's backup missing or failed"
+          description: "No successful backup recorded in the last 26 hours, or the last backup failed."
+
+      - alert: WalArchivingBehind
+        expr: (time() - pg_stat_archiver_last_archived_time) > 900
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "PostgreSQL WAL archiving > 15 minutes behind"
+          description: "WAL archiving has not succeeded in the last 15 minutes (RPO < 15m at risk)."
+
+      - alert: TlsCertExpiringSoon
+        expr: (probe_ssl_earliest_cert_expiry - time()) < 14 * 86400
+        for: 1h
+        labels:
+          severity: warning
+        annotations:
+          summary: "TLS certificate expires in < 14 days ({{ $labels.instance }})"
+          description: "TLS certificate for {{ $labels.instance }} has less than 14 days remaining."
+
+      - alert: RabbitMqDeadLetterMessages
+        expr: rabbitmq_queue_messages{queue=~".*dlq.*|.*dead.*"} > 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Messages waiting in RabbitMQ dead-letter queue ({{ $labels.queue }})"
+          description: "Dead-letter queue {{ $labels.queue }} has {{ $value }} message(s) waiting."
+
+      - alert: TillSilentTooLong
+        expr: (time() - max by (device_id) (coop_erp_till_last_sync_timestamp_seconds)) > 86400
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Till {{ $labels.device_id }} silent for > 24 hours"
+          description: "Till {{ $labels.device_id }} has not synced with central in over 24 hours."

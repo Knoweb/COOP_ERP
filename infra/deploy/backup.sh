@@ -47,6 +47,27 @@ chmod 700 "$B"
 rm -f "$B"/*.part
 
 STAMP="$(date -u +%Y%m%d-%H%M%S)"
+PROFILE="$(env_get COOP_ERP_PROFILE)"; PROFILE="${PROFILE:-demo}"
+AGE_RECIPIENT="$(env_get BACKUP_AGE_RECIPIENT)"
+if [ "$PROFILE" = "prod" ] && [ -z "$AGE_RECIPIENT" ]; then
+  fail "BACKUP_AGE_RECIPIENT is required in production (PRD-08): backups must be encrypted"
+fi
+
+write_metric() {
+  local status="$1"
+  local ts
+  ts="$(date -u +%s)"
+  cat > "$B/coop_erp_backup.prom.tmp" <<EOF
+# HELP coop_erp_backup_last_success_timestamp_seconds Unix timestamp of the last successful backup
+# TYPE coop_erp_backup_last_success_timestamp_seconds gauge
+coop_erp_backup_last_success_timestamp_seconds $ts
+# HELP coop_erp_backup_last_status 1 if the last backup succeeded, 0 if it failed
+# TYPE coop_erp_backup_last_status gauge
+coop_erp_backup_last_status $status
+EOF
+  mv "$B/coop_erp_backup.prom.tmp" "$B/coop_erp_backup.prom"
+}
+
 ENV_FILE=""
 finish() {
   local rc=$?
@@ -54,6 +75,7 @@ finish() {
   if [ "$rc" -ne 0 ]; then
     rm -f "$B"/*.part
     echo "$STAMP" > "$B/LAST_FAILED"
+    write_metric 0
     echo "backup $STAMP FAILED (exit $rc); LAST_FAILED written" >&2
   fi
 }
@@ -65,7 +87,15 @@ for db in coop_erp keycloak; do
   say "Dumping $db to $out"
   compose exec -T postgres pg_dump -U postgres -d "$db" -Fc > "$out.part"
   mv "$out.part" "$out"
-  FILES+=("$out")
+  if [ -n "$AGE_RECIPIENT" ]; then
+    say "Encrypting $out with age"
+    age -r "$AGE_RECIPIENT" -o "$out.age.part" "$out"
+    mv "$out.age.part" "$out.age"
+    rm -f "$out"
+    FILES+=("$out.age")
+  else
+    FILES+=("$out")
+  fi
 done
 
 # The version the dumps belong to: the image of the running backend (the tag after the last
@@ -114,8 +144,20 @@ if [ -n "$BUCKET" ]; then
   aws s3 sync /backups/objects "s3://$BUCKET/coop-erp/objects"
 fi
 
+AUDIT_BUCKET="$(env_get AUDIT_ANCHORS_S3_BUCKET)"
+if [ "$PROFILE" = "prod" ] && [ -z "$AUDIT_BUCKET" ]; then
+  fail "AUDIT_ANCHORS_S3_BUCKET is required in production (PRD-10): audit-anchors must be synced off-server"
+fi
+if [ -n "$AUDIT_BUCKET" ]; then
+  say "Syncing locked audit-anchors bucket to s3://$AUDIT_BUCKET/audit-anchors"
+  compose run --rm --no-deps -T --user 0 -v "$B/audit-anchors:/backup" -v "$SCRIPT_DIR/objects.sh:/objects.sh:ro" \
+    --entrypoint sh minio-init -c "mc alias set local http://\${MINIO_HOST:-minio}:9000 \"\$MINIO_ROOT_USER\" \"\$MINIO_ROOT_PASSWORD\" && mc mirror --overwrite local/audit-anchors /backup"
+  aws s3 sync /backups/audit-anchors "s3://$AUDIT_BUCKET/audit-anchors"
+fi
+
 echo "$STAMP" > "$B/LAST_OK"
 rm -f "$B/LAST_FAILED"
+write_metric 1
 echo
 ls -lh "${FILES[@]}"
 echo "backup $STAMP done (restore with: restore.sh $STAMP)"

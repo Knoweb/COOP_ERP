@@ -8,12 +8,28 @@
   "resetPasswordAllowed": false,
   "loginWithEmailAllowed": false,
   "internationalizationEnabled": true,
-  "supportedLocales": ["en", "si", "ta"],
+  "supportedLocales": [
+    "en",
+    "si",
+    "ta"
+  ],
   "defaultLocale": "en",
   "localizationTexts": {
-    "en": { "locale_en": "English", "locale_si": "සිංහල", "locale_ta": "தமிழ்" },
-    "si": { "locale_en": "English", "locale_si": "සිංහල", "locale_ta": "தமிழ்" },
-    "ta": { "locale_en": "English", "locale_si": "සිංහල", "locale_ta": "தமிழ்" }
+    "en": {
+      "locale_en": "English",
+      "locale_si": "සිංහල",
+      "locale_ta": "தமிழ்"
+    },
+    "si": {
+      "locale_en": "English",
+      "locale_si": "සිංහල",
+      "locale_ta": "தமிழ்"
+    },
+    "ta": {
+      "locale_en": "English",
+      "locale_si": "සිංහල",
+      "locale_ta": "தமிழ்"
+    }
   },
   "accessTokenLifespan": 900,
   "otpPolicyType": "totp",
@@ -149,9 +165,18 @@
   "passwordPolicy": "length(12) and notUsername and notEmail and passwordBlacklist",
   "roles": {
     "realm": [
-      { "name": "fed-admin", "description": "Federation administrator" },
-      { "name": "mpcs-admin", "description": "MPCS administrator" },
-      { "name": "cashier", "description": "Shop cashier" }
+      {
+        "name": "fed-admin",
+        "description": "Federation administrator"
+      },
+      {
+        "name": "mpcs-admin",
+        "description": "MPCS administrator"
+      },
+      {
+        "name": "cashier",
+        "description": "Shop cashier"
+      }
     ]
   },
   "components": {
@@ -179,8 +204,12 @@
       "serviceAccountsEnabled": false,
       "rootUrl": "http://localhost:5173",
       "baseUrl": "/",
-      "redirectUris": ["http://localhost:5173/*"],
-      "webOrigins": ["http://localhost:5173"],
+      "redirectUris": [
+        "http://localhost:5173/*"
+      ],
+      "webOrigins": [
+        "http://localhost:5173"
+      ],
       "attributes": {
         "pkce.code.challenge.method": "S256",
         "post.logout.redirect.uris": "http://localhost:5173/*"

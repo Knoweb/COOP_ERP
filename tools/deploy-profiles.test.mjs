@@ -123,3 +123,60 @@ test("PRD-01, PRD-03, PRD-05: bootstrap.sh profile flag and production paths", (
   assert.match(script, /bootstrap-prod\.sql/);
   assert.match(script, /UPDATE_PASSWORD/);
 });
+
+test("PRD-08, PRD-10, PRD-11: encrypted nightly backups, audit-anchors sync, and key register", () => {
+  const backup = readFileSync(resolve(DEPLOY_DIR, "backup.sh"), "utf8");
+  assert.match(backup, /BACKUP_AGE_RECIPIENT/);
+  assert.match(backup, /age -r/);
+  assert.match(backup, /coop_erp_backup_last_success_timestamp_seconds/);
+  assert.match(backup, /AUDIT_ANCHORS_S3_BUCKET/);
+
+  const restore = readFileSync(resolve(DEPLOY_DIR, "restore.sh"), "utf8");
+  assert.match(restore, /BACKUP_AGE_IDENTITY/);
+  assert.match(restore, /age -d -i/);
+
+  const register = readFileSync(resolve(DEPLOY_DIR, "KEY_REGISTER.md"), "utf8");
+  assert.match(register, /BACKUP_AGE_IDENTITY/);
+  assert.match(register, /SYNC_SIGNING_PRIVATE_KEY/);
+  assert.match(register, /Sealed-Copy Procedure/);
+});
+
+test("PRD-09: pgBackRest configuration, WAL archiving, and PITR restore script", () => {
+  const pgbackrest = readFileSync(resolve(DEPLOY_DIR, "pgbackrest/pgbackrest.conf"), "utf8");
+  assert.match(pgbackrest, /\[coop-erp\]/);
+  assert.match(pgbackrest, /repo1-cipher-type=aes-256-cbc/);
+  assert.match(pgbackrest, /archive-async=y/);
+
+  const pgconf = readFileSync(resolve(DEPLOY_DIR, "postgres/postgresql.prod.conf"), "utf8");
+  assert.match(pgconf, /wal_level\s*=\s*replica/);
+  assert.match(pgconf, /archive_mode\s*=\s*on/);
+  assert.match(pgconf, /pgbackrest --stanza=coop-erp archive-push %p/);
+
+  assert.ok(existsSync(resolve(DEPLOY_DIR, "pitr-restore.sh")));
+  assert.ok(existsSync(resolve(DEPLOY_DIR, "PITR.md")));
+});
+
+test("PRD-15: monitoring & alerting stack for Backup & Watch server", () => {
+  const monDir = resolve(DEPLOY_DIR, "monitoring");
+  for (const file of ["compose.monitoring.yml", "prometheus.yml", "blackbox.yml", "alertmanager.yml", "alerts.yml"]) {
+    assert.ok(existsSync(resolve(monDir, file)), `missing monitoring/${file}`);
+  }
+
+  const alerts = readFileSync(resolve(monDir, "alerts.yml"), "utf8");
+  for (const rule of [
+    "SiteUnreachable",
+    "ServiceUnhealthy",
+    "DiskUsageHigh",
+    "BackupMissingOrFailed",
+    "WalArchivingBehind",
+    "TlsCertExpiringSoon",
+    "RabbitMqDeadLetterMessages",
+    "TillSilentTooLong"
+  ]) {
+    assert.match(alerts, new RegExp(`alert:\\s*${rule}`));
+  }
+
+  const am = readFileSync(resolve(monDir, "alertmanager.yml"), "utf8");
+  assert.match(am, /email_configs:/);
+  assert.match(am, /ALERT_EMAIL_TO/);
+});
