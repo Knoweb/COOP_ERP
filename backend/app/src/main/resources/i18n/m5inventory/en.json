@@ -52,6 +52,7 @@
   "m5.transfer.receipt_qty_exceeds_sent": "A received quantity cannot be greater than the quantity sent",
   "m5.transfer.entity_unknown": "The transfer’s entity was not found",
   "m5.sale.location_required": "A till’s sale is applied at the shop of the till that made it",
+  "m5.count.lines_required": "A count needs at least one line",
   "m5.count.scope_invalid": "A count is of the whole location, or of at least one item in use",
   "m5.count.already_open": "A count is already open at this location; finish it first",
   "m5.count.not_found": "The count was not found",
