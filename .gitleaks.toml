@@ -44,3 +44,13 @@ regexes = [
   # fake one; the commit stays in the history.
   '''Kp7wQ2xZr9Ta''',
 ]
+
+[[rules.allowlists]]
+description = "Public RFC 6238 dev/E2E TOTP test vector in dev-only fixtures (SEC-08)"
+condition = "AND"
+paths = [
+  '''^(infra/compose/realm-dev\.json|web/e2e/support/stack\.ts|tools/smoke\.mjs)$''',
+]
+regexes = [
+  '''GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ''',
+]
