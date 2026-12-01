@@ -294,7 +294,7 @@
         {
           "type": "otp",
           "userLabel": "Authenticator",
-          "secretData": "{\"value\":\"GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ\"}",
+          "secretData": "{\"value\":\"12345678901234567890\"}",
           "credentialData": "{\"subType\":\"totp\",\"digits\":6,\"period\":30,\"algorithm\":\"HmacSHA1\"}"
         }
       ],
