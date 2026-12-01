@@ -38,22 +38,24 @@ class LoyaltyInsuranceClaimRlsIntegrationTest extends PostgresIntegrationTest {
         UUID loyaltyId = Ids.next();
         UUID claimId = Ids.next();
 
-        jdbc.update(
-                """
+        superuserJdbc()
+                .update(
+                        """
                 insert into customers.customer (customer_id, display_name, language)
                 values (?, 'Member A', 'en')
                 """,
-                customerId);
+                        customerId);
 
-        jdbc.update(
-                """
+        superuserJdbc()
+                .update(
+                        """
                 insert into customers.loyalty_customer (loyalty_id, owner_entity_id, customer_id, member_number, enrolled_at, status)
                 values (?, ?, ?, ?, now(), 'ACTIVE')
                 """,
-                loyaltyId,
-                societyA,
-                customerId,
-                "LOY-" + loyaltyId.toString().substring(0, 8));
+                        loyaltyId,
+                        societyA,
+                        customerId,
+                        "LOY-" + loyaltyId.toString().substring(0, 8));
 
         ScopeContext ownA = new ScopeContext(
                 Ids.next(),
