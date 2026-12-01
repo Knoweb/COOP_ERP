@@ -260,7 +260,7 @@ services:
   # Catches every mail of the demo; nothing leaves the server. Behind Caddy at /mail, with its
   # own sign-in. Demo profile only (PRD-06).
   mailpit:
-    image: axllent/mailpit:v1.31.4
+    image: axllent/mailpit:v1.34.0
     profiles: ["demo"]
     restart: unless-stopped
     logging: *logging
