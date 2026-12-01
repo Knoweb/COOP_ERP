@@ -41,10 +41,11 @@ class LoyaltyInsuranceClaimRlsIntegrationTest extends PostgresIntegrationTest {
         superuserJdbc()
                 .update(
                         """
-                insert into customers.customer (customer_id, display_name, language)
-                values (?, 'Member A', 'en')
+                insert into customers.customer (customer_id, display_name, language, registered_by_entity_id)
+                values (?, 'Member A', 'en', ?)
                 """,
-                        customerId);
+                        customerId,
+                        societyA);
 
         superuserJdbc()
                 .update(
