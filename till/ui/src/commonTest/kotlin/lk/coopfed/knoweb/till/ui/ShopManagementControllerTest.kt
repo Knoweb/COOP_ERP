@@ -72,6 +72,7 @@ class ShopManagementControllerTest {
         override fun saveSnapshot(state: SnapshotState) { snapshot = state }
         override fun appendOutbox(entry: OutboxEntry) { outbox.add(entry) }
         override fun pendingOutbox(limit: Int): List<OutboxEntry> = outbox
+        override fun pendingOutboxOfTypes(eventTypes: Set<String>): List<OutboxEntry> = outbox.filter { it.eventType in eventTypes }
         override fun pendingCount(): Long = outbox.size.toLong()
         override fun acknowledgeUpTo(deviceSeq: Long, atMillis: Long) {}
         override fun purgeAcknowledged(beforeMillis: Long): Long = 0L
@@ -86,6 +87,10 @@ class ShopManagementControllerTest {
         override fun saveReceipt(receipt: IssuedReceipt) {}
         override fun receiptsOfSession(sessionId: String): List<IssuedReceipt> = emptyList()
         override fun maxReceiptNumber(): Long? = null
+        override fun saveCustomerPayment(payment: lk.coopfed.knoweb.till.core.model.CustomerPaymentRecord) {}
+        override fun customerPayment(documentId: String): lk.coopfed.knoweb.till.core.model.CustomerPaymentRecord? = null
+        override fun customerPaymentsOfSession(sessionId: String): List<lk.coopfed.knoweb.till.core.model.CustomerPaymentRecord> = emptyList()
+        override fun maxCustomerPaymentNumber(): Long? = null
         override fun saveParkedSale(sale: ParkedSaleRecord) {}
         override fun parkedSale(id: String): ParkedSaleRecord? = null
         override fun parkedSalesOfSession(sessionId: String): List<ParkedSaleRecord> = emptyList()

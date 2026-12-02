@@ -20,7 +20,9 @@ import lk.coopfed.knoweb.till.core.TillPolicy
 import lk.coopfed.knoweb.till.core.TillRefusal
 import lk.coopfed.knoweb.till.core.TillService
 import lk.coopfed.knoweb.till.core.TillStatus
+import lk.coopfed.knoweb.till.core.TenderInput
 import lk.coopfed.knoweb.till.core.model.Anomaly
+import lk.coopfed.knoweb.till.core.model.CustomerPaymentRecord
 import lk.coopfed.knoweb.till.core.model.IssuedReceipt
 import lk.coopfed.knoweb.till.core.model.ParkedSaleRecord
 import lk.coopfed.knoweb.till.core.model.SessionRecord
@@ -42,6 +44,7 @@ import lk.coopfed.knoweb.till.core.shop.ShopOperationBundle
 import lk.coopfed.knoweb.till.core.shop.StockCountOperationInput
 import lk.coopfed.knoweb.till.core.shop.StockTransferOperationInput
 import lk.coopfed.knoweb.till.core.shop.WriteOffOperationInput
+import lk.coopfed.knoweb.till.core.snapshot.CustomerAccountView
 import lk.coopfed.knoweb.till.core.snapshot.ExpectedDrop
 import lk.coopfed.knoweb.till.core.snapshot.Item
 import lk.coopfed.knoweb.till.core.snapshot.Operator
@@ -103,8 +106,13 @@ class TillController(
         private set
     var lastReceipt by mutableStateOf<IssuedReceipt?>(null)
         private set
+    var lastRepayment by mutableStateOf<CustomerPaymentRecord?>(null)
+        private set
     var lastZReport by mutableStateOf<ZReport?>(null)
         private set
+    var selectedCustomer by mutableStateOf<CustomerAccountView?>(null)
+        private set
+    val customerResults = mutableStateListOf<CustomerAccountView>()
     /** An item scanned with no price in the snapshot or the price book: the cashier keys it. */
     var needsPrice by mutableStateOf<Item?>(null)
         private set
@@ -231,6 +239,9 @@ class TillController(
 
     fun signOut() {
         service.signOut()
+        selectedCustomer = null
+        customerResults.clear()
+        lastRepayment = null
         screenBeforeLock = null
         screen = Screen.SIGN_IN
     }
@@ -718,6 +729,126 @@ class TillController(
         syncSoon()
     }
 
+    // ---- khata credit & repayments (TILL-SELL-08) ----
+
+    fun searchCustomers(query: String) {
+        recordActivity()
+        scope.launch {
+            try {
+                val found = service.customerAccounts(query)
+                customerResults.clear()
+                customerResults.addAll(found)
+            } catch (e: TillRefusal) {
+                customerResults.clear()
+                say(e.message ?: "Customer lookup refused", error = true)
+            }
+        }
+    }
+
+    fun selectCustomer(account: CustomerAccountView) {
+        recordActivity()
+        selectedCustomer = account
+    }
+
+    fun clearSelectedCustomer() {
+        recordActivity()
+        selectedCustomer = null
+    }
+
+    /** Charges the full basket to the selected customer's khata account; receipt printed, drawer stays closed. */
+    fun payAccount(onDone: () -> Unit = {}) = act {
+        recordActivity()
+        val target = selectedCustomer ?: throw TillRefusal("Select a customer credit account")
+        val receipt = service.sellForAccount(basket, target.account.accountId, resumedParkedSaleId)
+        resumedParkedSaleId = null
+        refreshBasket()
+        refreshSelectedCustomerState(target.account.accountId)
+        lastReceipt = receipt
+        onDone()
+        val baseMsg = "${receipt.numberDisplay}: Account ${target.account.accountNo} LKR ${receipt.gross.display()}"
+        val warn = receipt.accountWarnings.joinToString(" · ")
+        say(if (warn.isNotEmpty()) "$baseMsg · WARNING: $warn" else baseMsg)
+        print(receipt.numberDisplay, ReceiptLayouts.receipt(receipt, header(), service.shopLanguage, zone), kickDrawer = false)
+        syncSoon()
+    }
+
+    /** Split payment: partial customer khata account charge plus cash for the remainder. */
+    fun paySplitAccountAndCash(cashTendered: String, accountAmount: String, onDone: () -> Unit = {}) = act {
+        recordActivity()
+        val target = selectedCustomer ?: throw TillRefusal("Select a customer credit account")
+        val acctAmt = parseMoney(accountAmount)
+        if (acctAmt <= Money.ZERO || acctAmt >= total) {
+            throw TillRefusal("Split account amount must be between LKR 0.01 and LKR ${total.display()}")
+        }
+        val cashApplied = total - acctAmt
+        val cashGiven = parseMoney(cashTendered)
+        val tenders = listOf(
+            TenderInput(kind = "CASH", amount = cashApplied, tendered = cashGiven),
+            TenderInput(kind = "ACCOUNT", amount = acctAmt, customerAccountId = target.account.accountId),
+        )
+        val receipt = service.sell(basket, tenders, resumedParkedSaleId)
+        resumedParkedSaleId = null
+        refreshBasket()
+        refreshSelectedCustomerState(target.account.accountId)
+        lastReceipt = receipt
+        onDone()
+        val baseMsg = "${receipt.numberDisplay}: Account LKR ${acctAmt.display()} + Cash LKR ${cashApplied.display()} (change ${receipt.change.display()})"
+        val warn = receipt.accountWarnings.joinToString(" · ")
+        say(if (warn.isNotEmpty()) "$baseMsg · WARNING: $warn" else baseMsg)
+        print(receipt.numberDisplay, ReceiptLayouts.receipt(receipt, header(), service.shopLanguage, zone), kickDrawer = true)
+        syncSoon()
+    }
+
+    /** Allocates a fresh stable operation id for a new Khata Repayment dialog draft. */
+    fun newKhataRepaymentOperationId(): String = service.newOperationId()
+
+    /** Records an offline/online cash khata repayment (CPR), prints slip, and opens cash drawer. */
+    fun recordKhataRepayment(
+        accountId: String,
+        amount: String,
+        reference: String = "",
+        onDone: () -> Unit = {},
+        operationId: String? = null,
+    ) = act {
+        recordActivity()
+        val parsed = parseMoney(amount)
+        val payment = service.recordCustomerRepayment(accountId, parsed, method = "CASH", reference = reference, operationId = operationId)
+        refreshSelectedCustomerState(accountId)
+        lastRepayment = payment
+        onDone()
+        say("${payment.docNumberDisplay}: Paid LKR ${payment.amount.display()} · New balance LKR ${payment.balanceAfter.display()} (provisional)")
+        print(
+            payment.docNumberDisplay,
+            ReceiptLayouts.customerPayment(payment, header(), service.shopLanguage, zone),
+            kickDrawer = true,
+        )
+        syncSoon()
+    }
+
+    fun reprintLastRepayment() = act {
+        lastRepayment?.let { p ->
+            print(
+                "${p.docNumberDisplay}-reprint",
+                ReceiptLayouts.customerPayment(p, header(), service.shopLanguage, zone, reprint = true),
+                kickDrawer = false,
+            )
+        }
+    }
+
+    private suspend fun refreshSelectedCustomerState(accountId: String?) {
+        if (accountId != null) {
+            runCatching { service.customerAccountView(accountId) }.getOrNull()?.let { selectedCustomer = it }
+        }
+        if (customerResults.isNotEmpty()) {
+            runCatching { service.customerAccounts("", limit = 1000) }.getOrNull()?.let { updated ->
+                val byId = updated.associateBy { it.account.accountId }
+                for (i in customerResults.indices) {
+                    byId[customerResults[i].account.accountId]?.let { customerResults[i] = it }
+                }
+            }
+        }
+    }
+
     /** Cash drop from drawer to safe; recorded, slip printed, and drawer kicks. */
     fun recordCashDrop(amount: String, reason: String, onDone: () -> Unit = {}) = act {
         recordActivity()
@@ -762,6 +893,7 @@ class TillController(
 
     fun syncNow() = act {
         val sent = service.syncOnce()
+        refreshSelectedCustomerState(selectedCustomer?.account?.accountId)
         if (service.status.value.online == true) say("Synced: $sent facts acknowledged, snapshot v${service.status.value.snapshotVersion}")
     }
 

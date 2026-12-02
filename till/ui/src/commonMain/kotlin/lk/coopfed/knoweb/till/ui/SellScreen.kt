@@ -86,10 +86,11 @@ internal fun SellScreen(c: TillController) {
     var payingMode by remember { mutableStateOf<String?>(null) }
     var cashMovementMode by remember { mutableStateOf<String?>(null) }
     var showParked by remember { mutableStateOf(false) }
+    var showKhataRepayment by remember { mutableStateOf(false) }
     val scanFocus = remember { FocusRequester() }
 
-    LaunchedEffect(payingMode, cashMovementMode, showParked, c.needsPrice, c.busy, c.beneficiaryMode, c.customerClass) {
-        if (payingMode == null && cashMovementMode == null && !showParked && c.needsPrice == null && !c.busy) {
+    LaunchedEffect(payingMode, cashMovementMode, showParked, showKhataRepayment, c.needsPrice, c.busy, c.beneficiaryMode, c.customerClass) {
+        if (payingMode == null && cashMovementMode == null && !showParked && !showKhataRepayment && c.needsPrice == null && !c.busy) {
             scanFocus.requestFocus()
         }
     }
@@ -115,8 +116,10 @@ internal fun SellScreen(c: TillController) {
                     Key.F3 -> { if (c.lines.isNotEmpty() && !c.busy) payingMode = "CARD"; true }
                     Key.F4 -> { if (c.lines.isNotEmpty() && !c.busy) payingMode = "WALLET"; true }
                     Key.F5 -> { if (c.lines.isNotEmpty() && !c.busy) payingMode = "QR"; true }
+                    Key.F6 -> { if (c.lines.isNotEmpty() && !c.busy) payingMode = "ACCOUNT"; true }
                     Key.F7 -> { if (!c.busy) cashMovementMode = "DROP"; true }
                     Key.F8 -> { if (!c.busy) cashMovementMode = "PAYOUT"; true }
+                    Key.F9 -> { if (!c.busy) showKhataRepayment = true; true }
                     Key.F10 -> { c.toCloseSession(); true }
                     else -> false
                 }
@@ -167,6 +170,7 @@ internal fun SellScreen(c: TillController) {
                         uiFont = uiFont,
                         onPay = { mode -> payingMode = mode },
                         onCashMovement = { mode -> cashMovementMode = mode },
+                        onOpenKhataRepayment = { showKhataRepayment = true },
                         onOpenParked = { c.refreshParkedSales { showParked = true } },
                         modifier = Modifier
                             .weight(0.38f)
@@ -211,6 +215,7 @@ internal fun SellScreen(c: TillController) {
                         uiFont = uiFont,
                         onPay = { mode -> payingMode = mode },
                         onCashMovement = { mode -> cashMovementMode = mode },
+                        onOpenKhataRepayment = { showKhataRepayment = true },
                         onOpenParked = { c.refreshParkedSales { showParked = true } },
                         modifier = Modifier.fillMaxWidth(),
                     )
@@ -222,9 +227,13 @@ internal fun SellScreen(c: TillController) {
     when (payingMode) {
         "CASH" -> CashDialog(c) { payingMode = null }
         "CARD", "WALLET", "QR" -> DigitalPayDialog(c, payingMode!!) { payingMode = null }
+        "ACCOUNT" -> AccountPayDialog(c) { payingMode = null }
     }
     cashMovementMode?.let { mode ->
         CashMovementDialog(c, mode) { cashMovementMode = null }
+    }
+    if (showKhataRepayment) {
+        KhataRepaymentDialog(c) { showKhataRepayment = false }
     }
     if (showParked) {
         ParkedSalesDialog(c) { showParked = false }
@@ -1023,6 +1032,7 @@ private fun RightBillingPanel(
     uiFont: FontFamily,
     onPay: (String) -> Unit,
     onCashMovement: (String) -> Unit,
+    onOpenKhataRepayment: () -> Unit,
     onOpenParked: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -1032,7 +1042,7 @@ private fun RightBillingPanel(
 
     Column(
         modifier = modifier.padding(vertical = 2.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(7.dp),
     ) {
             // 1. Order Summary Card
             Surface(
@@ -1043,8 +1053,8 @@ private fun RightBillingPanel(
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Column(
-                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     Row(
                         Modifier.fillMaxWidth(),
@@ -1092,7 +1102,7 @@ private fun RightBillingPanel(
                             text = "LKR ${controller.total.display()}",
                             color = LightPosPalette.textMain,
                             fontFamily = uiFont,
-                            fontSize = 31.sp,
+                            fontSize = 28.sp,
                             fontWeight = FontWeight.ExtraBold,
                             letterSpacing = (-0.5).sp,
                             maxLines = 1,
@@ -1136,8 +1146,8 @@ private fun RightBillingPanel(
             modifier = Modifier.fillMaxWidth(),
         ) {
             Column(
-                Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(9.dp),
+                Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 9.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Row(
                     Modifier.fillMaxWidth(),
@@ -1214,6 +1224,35 @@ private fun RightBillingPanel(
                         modifier = Modifier.weight(1f),
                     )
                 }
+
+                OutlinedButton(
+                    onClick = { onPay("ACCOUNT") },
+                    enabled = hasLines && !controller.busy,
+                    shape = RoundedCornerShape(9.dp),
+                    border = BorderStroke(
+                        1.dp,
+                        if (hasLines && !controller.busy) LightPosPalette.pillIndigoBorder else Color(0xFFCBD5E1),
+                    ),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        containerColor = if (hasLines && !controller.busy) LightPosPalette.pillIndigoBg else Color(0xFFF1F5F9),
+                        contentColor = LightPosPalette.secondary,
+                        disabledContainerColor = Color(0xFFF1F5F9),
+                        disabledContentColor = Color(0xFF475569),
+                    ),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(34.dp)
+                        .let { if (hasLines && !controller.busy) it.pointerHoverIcon(PointerIcon.Hand) else it },
+                ) {
+                    Text(
+                        text = "Account / Khata (F6)",
+                        fontFamily = uiFont,
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                    )
+                }
             }
         }
 
@@ -1226,8 +1265,8 @@ private fun RightBillingPanel(
             modifier = Modifier.fillMaxWidth(),
         ) {
             Column(
-                Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 11.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 9.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Row(
                     Modifier.fillMaxWidth(),
@@ -1305,8 +1344,8 @@ private fun RightBillingPanel(
             modifier = Modifier.fillMaxWidth(),
         ) {
             Column(
-                Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 11.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 9.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Text(
                     text = "SESSION & CASH DRAWER",
@@ -1342,6 +1381,32 @@ private fun RightBillingPanel(
                 }
 
                 OutlinedButton(
+                    onClick = onOpenKhataRepayment,
+                    enabled = !controller.busy,
+                    shape = RoundedCornerShape(8.dp),
+                    border = BorderStroke(1.dp, Color(0xFFCBD5E1)),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        containerColor = Color.White,
+                        contentColor = LightPosPalette.textMain,
+                        disabledContainerColor = Color(0xFFE2E8F0),
+                        disabledContentColor = Color(0xFF64748B),
+                    ),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(32.dp)
+                        .let { if (!controller.busy) it.pointerHoverIcon(PointerIcon.Hand) else it },
+                ) {
+                    Text(
+                        text = "Khata Repayment (F9)",
+                        fontFamily = uiFont,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                    )
+                }
+
+                OutlinedButton(
                     onClick = { controller.toCloseSession() },
                     enabled = !controller.busy,
                     shape = RoundedCornerShape(9.dp),
@@ -1355,7 +1420,7 @@ private fun RightBillingPanel(
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(38.dp)
+                        .height(34.dp)
                         .let { if (!controller.busy) it.pointerHoverIcon(PointerIcon.Hand) else it },
                 ) {
                     Row(
@@ -1379,6 +1444,18 @@ private fun RightBillingPanel(
                     }
                 }
             }
+        }
+
+        controller.lastRepayment?.let { p ->
+            Text(
+                text = "Last CPR: ${p.docNumberDisplay} · LKR ${p.amount.display()} · ${p.accountNo}",
+                color = LightPosPalette.textMuted,
+                fontFamily = uiFont,
+                fontSize = 11.5.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(horizontal = 4.dp),
+            )
         }
 
         // 5. Compact Printer Footer
@@ -1445,7 +1522,7 @@ private fun PaymentTileButton(
         border = border,
         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
         modifier = modifier
-            .height(52.dp)
+            .height(44.dp)
             .let { if (enabled) it.pointerHoverIcon(PointerIcon.Hand) else it },
     ) {
         Row(
@@ -1526,7 +1603,7 @@ private fun SecondaryToolButton(
         ),
         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
         modifier = modifier
-            .height(36.dp)
+            .height(32.dp)
             .let { if (enabled) it.pointerHoverIcon(PointerIcon.Hand) else it },
     ) {
         Text(
@@ -1564,7 +1641,7 @@ private fun DrawerActionButton(
         ),
         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
         modifier = modifier
-            .height(36.dp)
+            .height(32.dp)
             .let { if (enabled) it.pointerHoverIcon(PointerIcon.Hand) else it },
     ) {
         Row(

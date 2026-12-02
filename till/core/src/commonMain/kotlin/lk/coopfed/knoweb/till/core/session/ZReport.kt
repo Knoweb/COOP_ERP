@@ -2,6 +2,7 @@ package lk.coopfed.knoweb.till.core.session
 
 import lk.coopfed.knoweb.till.core.model.CashMovementKind
 import lk.coopfed.knoweb.till.core.model.CashMovementRecord
+import lk.coopfed.knoweb.till.core.model.CustomerPaymentRecord
 import lk.coopfed.knoweb.till.core.model.IssuedReceipt
 import lk.coopfed.knoweb.till.core.model.SessionRecord
 import lk.coopfed.knoweb.till.core.money.Money
@@ -22,6 +23,7 @@ data class ZReport(
     val lastReceipt: String?,
     val grossSales: Money,
     val cashSales: Money,
+    val cashRepayments: Money = Money.ZERO,
     val drops: Money = Money.ZERO,
     val payouts: Money = Money.ZERO,
     val items: List<ItemTotal>,
@@ -32,19 +34,21 @@ data class ZReport(
     val refusedFacts: Long = 0,
 ) {
     val floatAmount: Money get() = session.floatAmount
-    val expectedCash: Money get() = session.expectedCash ?: SessionRules.expectedCash(session, cashSales, drops, payouts)
+    val expectedCash: Money get() = session.expectedCash ?: SessionRules.expectedCash(session, cashSales, drops, payouts, cashRepayments)
     val countedCash: Money? get() = session.countedCash
     val variance: Money? get() = session.variance
 
     companion object {
-        /** The device sequences of the session's own facts: its opening, its receipts, its cash movements, its close. */
+        /** The device sequences of the session's own facts: its opening, receipts, cash repayments, cash movements, close. */
         fun factsOf(
             session: SessionRecord,
             receipts: List<IssuedReceipt>,
             cashMovements: List<CashMovementRecord> = emptyList(),
+            customerPayments: List<CustomerPaymentRecord> = emptyList(),
         ): List<Long> =
             listOfNotNull(session.openedSeq, session.closedSeq) +
                 receipts.map { it.deviceSeq } +
+                customerPayments.map { it.deviceSeq } +
                 cashMovements.mapNotNull { it.deviceSeq }
 
         fun of(
@@ -52,6 +56,7 @@ data class ZReport(
             receipts: List<IssuedReceipt>,
             refusedFacts: Long = 0,
             cashMovements: List<CashMovementRecord> = emptyList(),
+            customerPayments: List<CustomerPaymentRecord> = emptyList(),
         ): ZReport {
             val ordered = receipts.sortedBy { it.number }
             val gross = ordered.fold(Money.ZERO) { sum, r -> sum + r.gross }
@@ -74,6 +79,9 @@ data class ZReport(
                     s + r.gross
                 }
             }
+            val cashRepayments = customerPayments
+                .filter { it.method.uppercase() == "CASH" }
+                .fold(Money.ZERO) { sum, p -> sum + p.amount }
             val drops = cashMovements
                 .filter { it.kind.uppercase() == CashMovementKind.DROP }
                 .fold(Money.ZERO) { sum, m -> sum + m.amount }
@@ -87,6 +95,7 @@ data class ZReport(
                 lastReceipt = ordered.lastOrNull()?.numberDisplay,
                 grossSales = gross,
                 cashSales = cash,
+                cashRepayments = cashRepayments,
                 drops = drops,
                 payouts = payouts,
                 items = items,
@@ -99,12 +108,13 @@ data class ZReport(
 /** The rules of a session's cash (doc 26 section 3.5). */
 object SessionRules {
     /**
-     * expected = float + cash tenders − change − drops − payouts.
+     * expected = float + cash tenders + cash khata repayments − drops − payouts.
      */
     fun expectedCash(
         session: SessionRecord,
         cashSales: Money,
         drops: Money = Money.ZERO,
         payouts: Money = Money.ZERO,
-    ): Money = session.floatAmount + cashSales - drops - payouts
+        cashRepayments: Money = Money.ZERO,
+    ): Money = session.floatAmount + cashSales + cashRepayments - drops - payouts
 }
