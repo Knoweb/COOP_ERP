@@ -5,22 +5,27 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -28,6 +33,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -51,6 +57,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.time.Instant
 import lk.coopfed.knoweb.till.core.model.Anomaly
+import lk.coopfed.knoweb.till.core.money.Money
+import lk.coopfed.knoweb.till.core.snapshot.CustomerAccountView
 import lk.coopfed.knoweb.till.core.snapshot.Item
 import lk.coopfed.knoweb.till.core.snapshot.Operator
 import lk.coopfed.knoweb.till.core.time.Times
@@ -415,9 +423,10 @@ private fun SellScreen(c: TillController) {
     var payingMode by remember { mutableStateOf<String?>(null) }
     var cashMovementMode by remember { mutableStateOf<String?>(null) }
     var showParked by remember { mutableStateOf(false) }
+    var showKhataRepayment by remember { mutableStateOf(false) }
     val scanFocus = remember { FocusRequester() }
-    LaunchedEffect(payingMode, cashMovementMode, c.needsPrice) {
-        if (payingMode == null && cashMovementMode == null && c.needsPrice == null) scanFocus.requestFocus()
+    LaunchedEffect(payingMode, cashMovementMode, showKhataRepayment, c.needsPrice) {
+        if (payingMode == null && cashMovementMode == null && !showKhataRepayment && c.needsPrice == null) scanFocus.requestFocus()
     }
 
     Row(
@@ -428,8 +437,10 @@ private fun SellScreen(c: TillController) {
                 Key.F3 -> { if (c.lines.isNotEmpty()) payingMode = "CARD"; true }
                 Key.F4 -> { if (c.lines.isNotEmpty()) payingMode = "WALLET"; true }
                 Key.F5 -> { if (c.lines.isNotEmpty()) payingMode = "QR"; true }
+                Key.F6 -> { if (c.lines.isNotEmpty()) payingMode = "ACCOUNT"; true }
                 Key.F7 -> { cashMovementMode = "DROP"; true }
                 Key.F8 -> { cashMovementMode = "PAYOUT"; true }
+                Key.F9 -> { showKhataRepayment = true; true }
                 Key.F10 -> { c.toCloseSession(); true }
                 else -> false
             }
@@ -503,70 +514,149 @@ private fun SellScreen(c: TillController) {
             }
             Basket(c)
         }
-        Column(Modifier.weight(2f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(
+            Modifier.weight(2f).verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
             Surface(Modifier.fillMaxWidth(), tonalElevation = 1.dp) {
-                Column(Modifier.padding(16.dp)) {
-                    Text("Total", color = TillColors.textMuted)
-                    Text("LKR ${c.total.display()}", fontSize = 40.sp, fontWeight = FontWeight.Bold)
-                    Text("${c.lines.size} lines", color = TillColors.textMuted)
+                Column(Modifier.padding(8.dp)) {
+                    Text("Total", color = TillColors.textMuted, fontSize = 12.sp)
+                    Text("LKR ${c.total.display()}", fontSize = 28.sp, fontWeight = FontWeight.Bold)
+                    Text("${c.lines.size} lines", color = TillColors.textMuted, fontSize = 12.sp)
                 }
             }
-            Button(onClick = { payingMode = "CASH" }, enabled = c.lines.isNotEmpty() && !c.busy, modifier = Modifier.fillMaxWidth().height(52.dp)) {
-                Text("Cash  (F2)", fontSize = 18.sp)
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                Button(onClick = { payingMode = "CARD" }, enabled = c.lines.isNotEmpty() && !c.busy, modifier = Modifier.weight(1f).height(46.dp)) {
-                    Text("Card (F3)", fontSize = 13.sp)
-                }
-                Button(onClick = { payingMode = "WALLET" }, enabled = c.lines.isNotEmpty() && !c.busy, modifier = Modifier.weight(1f).height(46.dp)) {
-                    Text("Wallet (F4)", fontSize = 13.sp)
-                }
-                Button(onClick = { payingMode = "QR" }, enabled = c.lines.isNotEmpty() && !c.busy, modifier = Modifier.weight(1f).height(46.dp)) {
-                    Text("QR (F5)", fontSize = 13.sp)
-                }
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                OutlinedButton(onClick = { cashMovementMode = "DROP" }, enabled = !c.busy, modifier = Modifier.weight(1f)) {
-                    Text("Drop (F7)", fontSize = 12.sp)
-                }
-                OutlinedButton(onClick = { cashMovementMode = "PAYOUT" }, enabled = !c.busy, modifier = Modifier.weight(1f)) {
-                    Text("Pay-out (F8)", fontSize = 12.sp)
-                }
-            }
-            OutlinedButton(onClick = { c.clearSale() }, enabled = c.lines.isNotEmpty(), modifier = Modifier.fillMaxWidth()) { Text("Clear the sale") }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                OutlinedButton(
-                    onClick = { c.parkSale() },
+            val compactPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+            CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 32.dp) {
+                Button(
+                    onClick = { payingMode = "CASH" },
                     enabled = c.lines.isNotEmpty() && !c.busy,
-                    modifier = Modifier.weight(1f),
-                ) { Text("Park sale") }
-                OutlinedButton(
-                    onClick = { c.refreshParkedSales { showParked = true } },
-                    enabled = !c.busy,
-                    modifier = Modifier.weight(1f),
-                ) { Text("Parked sales") }
-            }
-            OutlinedButton(onClick = { c.reprintLast() }, enabled = c.lastReceipt != null, modifier = Modifier.fillMaxWidth()) {
-                Text("Reprint ${c.lastReceipt?.numberDisplay ?: "last receipt"}")
-            }
-            if (c.canEnterShopManagement) {
-                OutlinedButton(onClick = { c.enterShopManagement() }, modifier = Modifier.fillMaxWidth()) {
-                    Text("Shop Management")
+                    contentPadding = compactPadding,
+                    modifier = Modifier.fillMaxWidth().height(42.dp),
+                ) {
+                    Text("Cash  (F2)", fontSize = 17.sp)
                 }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                    Button(
+                        onClick = { payingMode = "CARD" },
+                        enabled = c.lines.isNotEmpty() && !c.busy,
+                        contentPadding = compactPadding,
+                        modifier = Modifier.weight(1f).height(34.dp),
+                    ) {
+                        Text("Card (F3)", fontSize = 12.sp)
+                    }
+                    Button(
+                        onClick = { payingMode = "WALLET" },
+                        enabled = c.lines.isNotEmpty() && !c.busy,
+                        contentPadding = compactPadding,
+                        modifier = Modifier.weight(1f).height(34.dp),
+                    ) {
+                        Text("Wallet (F4)", fontSize = 12.sp)
+                    }
+                    Button(
+                        onClick = { payingMode = "QR" },
+                        enabled = c.lines.isNotEmpty() && !c.busy,
+                        contentPadding = compactPadding,
+                        modifier = Modifier.weight(1f).height(34.dp),
+                    ) {
+                        Text("QR (F5)", fontSize = 12.sp)
+                    }
+                }
+                Button(
+                    onClick = { payingMode = "ACCOUNT" },
+                    enabled = c.lines.isNotEmpty() && !c.busy,
+                    contentPadding = compactPadding,
+                    modifier = Modifier.fillMaxWidth().height(36.dp),
+                ) {
+                    Text("Account / Khata (F6)", fontSize = 13.sp)
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                    OutlinedButton(
+                        onClick = { cashMovementMode = "DROP" },
+                        enabled = !c.busy,
+                        contentPadding = compactPadding,
+                        modifier = Modifier.weight(1f).height(32.dp),
+                    ) {
+                        Text("Drop (F7)", fontSize = 12.sp)
+                    }
+                    OutlinedButton(
+                        onClick = { cashMovementMode = "PAYOUT" },
+                        enabled = !c.busy,
+                        contentPadding = compactPadding,
+                        modifier = Modifier.weight(1f).height(32.dp),
+                    ) {
+                        Text("Pay-out (F8)", fontSize = 12.sp)
+                    }
+                }
+                OutlinedButton(
+                    onClick = { showKhataRepayment = true },
+                    enabled = !c.busy,
+                    contentPadding = compactPadding,
+                    modifier = Modifier.fillMaxWidth().height(32.dp),
+                ) {
+                    Text("Khata Repayment (F9)", fontSize = 12.sp)
+                }
+                OutlinedButton(
+                    onClick = { c.clearSale() },
+                    enabled = c.lines.isNotEmpty(),
+                    contentPadding = compactPadding,
+                    modifier = Modifier.fillMaxWidth().height(32.dp),
+                ) { Text("Clear the sale", fontSize = 12.sp) }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                    OutlinedButton(
+                        onClick = { c.parkSale() },
+                        enabled = c.lines.isNotEmpty() && !c.busy,
+                        contentPadding = compactPadding,
+                        modifier = Modifier.weight(1f).height(32.dp),
+                    ) { Text("Park sale", fontSize = 12.sp) }
+                    OutlinedButton(
+                        onClick = { c.refreshParkedSales { showParked = true } },
+                        enabled = !c.busy,
+                        contentPadding = compactPadding,
+                        modifier = Modifier.weight(1f).height(32.dp),
+                    ) { Text("Parked sales", fontSize = 12.sp) }
+                }
+                OutlinedButton(
+                    onClick = { c.reprintLast() },
+                    enabled = c.lastReceipt != null,
+                    contentPadding = compactPadding,
+                    modifier = Modifier.fillMaxWidth().height(32.dp),
+                ) {
+                    Text("Reprint ${c.lastReceipt?.numberDisplay ?: "last receipt"}", fontSize = 12.sp)
+                }
+                if (c.canEnterShopManagement) {
+                    OutlinedButton(
+                        onClick = { c.enterShopManagement() },
+                        contentPadding = compactPadding,
+                        modifier = Modifier.fillMaxWidth().height(32.dp),
+                    ) {
+                        Text("Shop Management", fontSize = 12.sp)
+                    }
+                }
+                OutlinedButton(
+                    onClick = { c.toCloseSession() },
+                    contentPadding = compactPadding,
+                    modifier = Modifier.fillMaxWidth().height(34.dp),
+                ) { Text("Close the session  (F10)", fontSize = 13.sp) }
             }
-            OutlinedButton(onClick = { c.toCloseSession() }, modifier = Modifier.fillMaxWidth()) { Text("Close the session  (F10)") }
             c.lastReceipt?.let { r ->
-                Text("Last: ${r.numberDisplay} · LKR ${r.gross.display()} · change ${r.change.display()}", color = TillColors.textMuted)
+                Text("Last: ${r.numberDisplay} · LKR ${r.gross.display()} · change ${r.change.display()}", color = TillColors.textMuted, fontSize = 12.sp)
             }
-            Text("Printer: ${c.printerDescription}", color = TillColors.textMuted, fontSize = 12.sp)
+            c.lastRepayment?.let { p ->
+                Text("Last CPR: ${p.docNumberDisplay} · LKR ${p.amount.display()} · ${p.accountNo}", color = TillColors.textMuted, fontSize = 12.sp)
+            }
+            Text("Printer: ${c.printerDescription}", color = TillColors.textMuted, fontSize = 11.sp)
         }
     }
     when (payingMode) {
         "CASH" -> CashDialog(c) { payingMode = null }
         "CARD", "WALLET", "QR" -> DigitalPayDialog(c, payingMode!!) { payingMode = null }
+        "ACCOUNT" -> AccountPayDialog(c) { payingMode = null }
     }
     cashMovementMode?.let { mode ->
         CashMovementDialog(c, mode) { cashMovementMode = null }
+    }
+    if (showKhataRepayment) {
+        KhataRepaymentDialog(c) { showKhataRepayment = false }
     }
     if (showParked) {
         ParkedSalesDialog(c) { showParked = false }
@@ -802,6 +892,221 @@ private fun PriceDialog(c: TillController, item: Item) {
 }
 
 @Composable
+private fun CustomerLookupSection(c: TillController) {
+    var query by remember { mutableStateOf("") }
+    LaunchedEffect(Unit) { c.searchCustomers("") }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedTextField(
+            query,
+            { query = it; c.searchCustomers(it) },
+            label = { Text("Find customer (phone, account no, or name)") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        LazyColumn(
+            modifier = Modifier.fillMaxWidth().heightIn(max = 180.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            items(c.customerResults, key = { it.account.accountId }) { view ->
+                val a = view.account
+                val isSelected = c.selectedCustomer?.account?.accountId == a.accountId
+                val bg = when {
+                    isSelected -> TillColors.issuedBg
+                    a.status != "OPEN" -> TillColors.disputedBg
+                    else -> TillColors.surface
+                }
+                Column(
+                    Modifier.fillMaxWidth().clickable { c.selectCustomer(view) }.background(bg).padding(8.dp),
+                ) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("${a.name.en} · ${a.accountNo}", fontWeight = FontWeight.Bold)
+                        Text(a.status, color = if (a.status == "OPEN") TillColors.textMuted else TillColors.disputedText, fontSize = 12.sp)
+                    }
+                    Text(
+                        "Phone: ${a.phone ?: "-"} · Balance: LKR ${view.provisionalBalance.display()} · Limit: LKR ${a.creditLimit.display()}",
+                        fontSize = 12.sp,
+                        color = TillColors.textMuted,
+                    )
+                    Text(
+                        "Available: LKR ${view.availableCredit.display()} · Offline cap: ${a.offlineCap?.let { "LKR ${it.display()}" } ?: "None"} · ${if (a.hardBlock) "Hard block" else "Soft limit"}",
+                        fontSize = 12.sp,
+                        color = TillColors.textMuted,
+                    )
+                }
+                HorizontalDivider()
+            }
+        }
+    }
+}
+
+@Composable
+private fun AccountPayDialog(c: TillController, close: () -> Unit) {
+    var splitMode by remember { mutableStateOf(false) }
+    var accountAmount by remember(c.total) { mutableStateOf(c.total.plain()) }
+    var cashGiven by remember(c.total) { mutableStateOf("0.00") }
+    val selected = c.selectedCustomer
+    val isOnline = c.status.online == true
+
+    val parsedCharge = runCatching { Money.parse(accountAmount.replace(",", "")) }.getOrNull() ?: Money.ZERO
+    val effectiveCharge = if (splitMode) parsedCharge else c.total
+    val splitCashNeeded = if (splitMode && parsedCharge > Money.ZERO && parsedCharge < c.total) c.total - parsedCharge else Money.ZERO
+    val overOfflineCap = !isOnline && selected?.account?.offlineCap != null && effectiveCharge > selected.account.offlineCap!!
+    val projected = selected?.let { it.provisionalBalance + effectiveCharge }
+    val overLimit = selected != null && projected != null && projected > selected.account.creditLimit
+
+    AlertDialog(
+        onDismissRequest = close,
+        title = { Text("Account / Khata Tender: LKR ${c.total.display()}") },
+        text = {
+            Column(Modifier.widthIn(min = 460.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                CustomerLookupSection(c)
+                selected?.let { view ->
+                    val a = view.account
+                    if (a.status != "OPEN") {
+                        Text(
+                            "Refused: Account ${a.accountNo} is ${a.status}.",
+                            color = TillColors.disputedText,
+                            modifier = Modifier.fillMaxWidth().background(TillColors.disputedBg).padding(8.dp),
+                        )
+                    } else if (overOfflineCap) {
+                        Text(
+                            "Offline cap exceeded: LKR ${effectiveCharge.display()} > cap LKR ${a.offlineCap?.display()}. Reduce account share via Split or connect.",
+                            color = TillColors.disputedText,
+                            modifier = Modifier.fillMaxWidth().background(TillColors.disputedBg).padding(8.dp),
+                        )
+                    } else if (overLimit && a.hardBlock) {
+                        Text(
+                            "Hard block: projected balance LKR ${projected.display()} exceeds limit LKR ${a.creditLimit.display()}.",
+                            color = TillColors.disputedText,
+                            modifier = Modifier.fillMaxWidth().background(TillColors.disputedBg).padding(8.dp),
+                        )
+                    } else if (overLimit) {
+                        Text(
+                            "Soft-limit warning: projected balance LKR ${projected.display()} exceeds limit LKR ${a.creditLimit.display()}. Allowed with review flag.",
+                            color = TillColors.alertText,
+                            modifier = Modifier.fillMaxWidth().background(TillColors.alertBg).padding(8.dp),
+                        )
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (!splitMode) Button(onClick = { splitMode = false }) { Text("Full Account") }
+                    else OutlinedButton(onClick = { splitMode = false }) { Text("Full Account") }
+                    if (splitMode) Button(onClick = {
+                        splitMode = true
+                        accountAmount = ""
+                        cashGiven = ""
+                    }) { Text("Split (Account + Cash)") }
+                    else OutlinedButton(onClick = {
+                        splitMode = true
+                        val cap = selected?.account?.offlineCap
+                        if (!isOnline && cap != null && cap > Money.ZERO && cap < c.total) {
+                            accountAmount = cap.plain()
+                            cashGiven = (c.total - cap).plain()
+                        } else {
+                            accountAmount = ""
+                            cashGiven = ""
+                        }
+                    }) { Text("Split (Account + Cash)") }
+                }
+                if (splitMode) {
+                    OutlinedTextField(
+                        accountAmount,
+                        { accountAmount = it },
+                        label = { Text("Charge to Account (LKR)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    )
+                    Text("Remaining cash due: LKR ${splitCashNeeded.display()}", fontWeight = FontWeight.Medium)
+                    OutlinedTextField(
+                        cashGiven,
+                        { cashGiven = it },
+                        label = { Text("Cash tendered (LKR)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    if (splitMode) c.paySplitAccountAndCash(cashGiven, accountAmount, close)
+                    else c.payAccount(close)
+                },
+                enabled = !c.busy && selected != null && selected.account.status == "OPEN" && !overOfflineCap &&
+                    !(overLimit && selected.account.hardBlock) &&
+                    (!splitMode || (parsedCharge > Money.ZERO && parsedCharge < c.total && cashGiven.isNotBlank())),
+            ) { Text("Complete Account Sale") }
+        },
+        dismissButton = { TextButton(onClick = close) { Text("Cancel") } },
+    )
+}
+
+@Composable
+private fun KhataRepaymentDialog(c: TillController, close: () -> Unit) {
+    var draftOperationId by remember { mutableStateOf(c.newKhataRepaymentOperationId()) }
+    var amount by remember { mutableStateOf("") }
+    var reference by remember { mutableStateOf("") }
+    val selected = c.selectedCustomer
+    val parsedAmount = runCatching { Money.parse(amount.replace(",", "")) }.getOrNull()
+    val validAmount = parsedAmount != null && parsedAmount > Money.ZERO
+
+    AlertDialog(
+        onDismissRequest = close,
+        title = { Text("Khata Repayment (CPR · Cash)") },
+        text = {
+            Column(Modifier.widthIn(min = 460.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                CustomerLookupSection(c)
+                selected?.let { view ->
+                    val newBalance = parsedAmount?.let { view.provisionalBalance - it }
+                    Surface(Modifier.fillMaxWidth(), tonalElevation = 1.dp) {
+                        Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(
+                                "Customer: ${view.account.name.en} (${view.account.accountNo}) · Status: ${view.account.status}",
+                                fontWeight = FontWeight.Bold,
+                            )
+                            Text("Current balance (provisional): LKR ${view.provisionalBalance.display()}")
+                            if (newBalance != null && validAmount) {
+                                Text(
+                                    "New balance after payment: LKR ${newBalance.display()} (provisional)",
+                                    fontWeight = FontWeight.Bold,
+                                )
+                            }
+                        }
+                    }
+                }
+                OutlinedTextField(
+                    amount,
+                    { amount = it },
+                    label = { Text("Cash repayment amount (LKR)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                )
+                OutlinedTextField(
+                    reference,
+                    { reference = it },
+                    label = { Text("Note / Slip Reference (optional, no PII)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    selected?.let { c.recordKhataRepayment(it.account.accountId, amount, reference, close, draftOperationId) }
+                },
+                enabled = !c.busy && selected != null && validAmount,
+            ) { Text("Record Payment & Print") }
+        },
+        dismissButton = { TextButton(onClick = close) { Text("Cancel") } },
+    )
+}
+
+@Composable
 private fun CloseSessionScreen(c: TillController) {
     var counted by remember { mutableStateOf("") }
     Panel("Close the session") {
@@ -830,6 +1135,9 @@ private fun ZReportScreen(c: TillController) {
         line("Cashier", z.session.operatorName)
         line("Receipts", "${z.receiptCount}" + (z.firstReceipt?.let { "  ($it … ${z.lastReceipt})" } ?: ""))
         line("Sales", "LKR ${z.grossSales.display()}", bold = true)
+        if (z.cashRepayments > Money.ZERO) {
+            line("Khata repayments (cash)", "LKR ${z.cashRepayments.display()}")
+        }
         line("Float", z.floatAmount.display())
         line("Expected cash", z.expectedCash.display(), bold = true)
         line("Counted cash", z.countedCash?.display() ?: "-")

@@ -201,6 +201,18 @@ CREATE TABLE lot_cache (
 
 CREATE INDEX lot_cache_sku ON lot_cache(sku_id);
 
+CREATE TABLE customer_payments (
+    document_id TEXT NOT NULL PRIMARY KEY,
+    session_id TEXT NOT NULL,
+    account_id TEXT NOT NULL,
+    customer_id TEXT NOT NULL,
+    doc_number INTEGER NOT NULL UNIQUE,
+    json TEXT NOT NULL
+);
+
+CREATE INDEX customer_payments_session ON customer_payments(session_id);
+CREATE INDEX customer_payments_account ON customer_payments(account_id);
+
 selectSetting:
 SELECT value FROM setting WHERE key = ?;
 
@@ -224,6 +236,9 @@ INSERT INTO outbox(device_seq, event_id, event_type, json) VALUES (?, ?, ?, ?);
 
 selectPendingOutbox:
 SELECT device_seq, event_id, event_type, json FROM outbox WHERE acked_at IS NULL ORDER BY device_seq LIMIT ?;
+
+selectPendingOutboxOfTypes:
+SELECT device_seq, event_id, event_type, json FROM outbox WHERE acked_at IS NULL AND event_type IN ? ORDER BY device_seq;
 
 countPendingOutbox:
 SELECT count(*) FROM outbox WHERE acked_at IS NULL;
@@ -358,3 +373,15 @@ SELECT * FROM lot_cache WHERE sku_id = ? AND available_qty > '0';
 
 deleteLotCache:
 DELETE FROM lot_cache;
+
+insertCustomerPayment:
+INSERT INTO customer_payments(document_id, session_id, account_id, customer_id, doc_number, json) VALUES (?, ?, ?, ?, ?, ?);
+
+selectCustomerPayment:
+SELECT json FROM customer_payments WHERE document_id = ?;
+
+selectCustomerPaymentsBySession:
+SELECT json FROM customer_payments WHERE session_id = ? ORDER BY doc_number;
+
+maxCustomerPaymentNumber:
+SELECT max(doc_number) AS doc_number FROM customer_payments;

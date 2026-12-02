@@ -28,6 +28,7 @@ import lk.coopfed.knoweb.till.core.model.Anomaly
 import lk.coopfed.knoweb.till.core.model.CashMovementKind
 import lk.coopfed.knoweb.till.core.model.CashMovementRecord
 import lk.coopfed.knoweb.till.core.model.ClockReading
+import lk.coopfed.knoweb.till.core.model.CustomerPaymentRecord
 import lk.coopfed.knoweb.till.core.model.DeviceIdentity
 import lk.coopfed.knoweb.till.core.model.IssuedReceipt
 import lk.coopfed.knoweb.till.core.model.OutboxEntry
@@ -63,6 +64,8 @@ import lk.coopfed.knoweb.till.core.sale.TenderTooSmall
 import lk.coopfed.knoweb.till.core.session.SessionRules
 import lk.coopfed.knoweb.till.core.session.ZReport
 import lk.coopfed.knoweb.till.core.snapshot.Catalogue
+import lk.coopfed.knoweb.till.core.snapshot.CustomerAccount
+import lk.coopfed.knoweb.till.core.snapshot.CustomerAccountView
 import lk.coopfed.knoweb.till.core.snapshot.Language
 import lk.coopfed.knoweb.till.core.snapshot.Item
 import lk.coopfed.knoweb.till.core.snapshot.Operator
@@ -224,9 +227,10 @@ class TillService(
         val server = serverUrl.trim().trimEnd('/')
         ServerAddress.requireTrusted(server, "The server address")
         val answer = central.enrol(server, deviceId.trim(), code.trim(), hardwareSerial.trim(), appVersion)
-        val rct = answer["series"]?.jsonArray?.map { it.jsonObject }
-            ?.firstOrNull { it.str("doc_type_code") == "RCT" }
+        val seriesList = answer["series"]?.jsonArray?.map { it.jsonObject }.orEmpty()
+        val rct = seriesList.firstOrNull { it.str("doc_type_code") == "RCT" }
             ?: throw TillRefusal("The enrolment answer carries no receipt (RCT) series for this till position")
+        val cpr = seriesList.firstOrNull { it.str("doc_type_code") == "CPR" }
         val credential = answer.getValue("credential").jsonObject
         val key = answer.getValue("signing_key").jsonObject
         val identity = DeviceIdentity(
@@ -245,6 +249,8 @@ class TillService(
             signingPublicKey = key.str("public_key")!!,
             receiptSeriesId = rct.str("series_id")!!,
             receiptPrefix = rct.str("prefix")!!,
+            cprSeriesId = cpr?.str("series_id"),
+            cprPrefix = cpr?.str("prefix"),
         )
         // The answer must not send the device's secret to another host than the one it enrolled with.
         requireTokenEndpoint(identity.serverUrl, identity.tokenEndpoint)
@@ -255,6 +261,11 @@ class TillService(
                 store.putSetting(Settings.NEXT_DEVICE_SEQ, maxOf(seq, counter(Settings.NEXT_DEVICE_SEQ)).toString())
                 val number = rct.getValue("next_number").jsonPrimitive.long
                 store.putSetting(Settings.NEXT_RECEIPT_NUMBER, maxOf(number, counter(Settings.NEXT_RECEIPT_NUMBER)).toString())
+                if (cpr != null) {
+                    val cprNumber = cpr.getValue("next_number").jsonPrimitive.long
+                    val cprKey = Settings.docNumberKey("CPR")
+                    store.putSetting(cprKey, maxOf(cprNumber, counter(cprKey)).toString())
+                }
                 store.putSetting(Settings.ENROLLED_AT, now().toEpochMilliseconds().toString())
                 store.removeSetting(Settings.REVOKED)
                 store.removeSetting(Settings.SYNC_STOPPED)
@@ -895,6 +906,8 @@ class TillService(
 
         val gross = basket.total
         val isOnline = _status.value.online == true
+        val accountCharges = linkedMapOf<String, Money>()
+        val accountWarnings = mutableListOf<String>()
 
         for (tender in tenders) {
             val upperKind = tender.kind.uppercase()
@@ -915,6 +928,44 @@ class TillService(
             }
             if (tender.amount <= Money.ZERO) {
                 throw TillRefusal("Tender amount must be positive")
+            }
+            if (upperKind == "ACCOUNT") {
+                if (tender.tendered != tender.amount) {
+                    throw TillRefusal("Account tender cannot exceed its applied amount")
+                }
+                val accountId = tender.customerAccountId?.trim()?.takeIf { it.isNotEmpty() }
+                    ?: throw TillRefusal("Select a customer credit account for ACCOUNT tender")
+                catalogue.customerByAccountId(accountId)
+                    ?: throw TillRefusal("Customer credit account not found in snapshot")
+                accountCharges[accountId] = (accountCharges[accountId] ?: Money.ZERO) + tender.amount
+            }
+        }
+
+        if (accountCharges.isNotEmpty()) {
+            val pendingByAccount = pendingAccountMovements()
+            for ((accountId, chargeAmount) in accountCharges) {
+                val acct = catalogue.customerByAccountId(accountId)
+                    ?: throw TillRefusal("Customer credit account not found in snapshot")
+                if (acct.status != "OPEN") {
+                    throw TillRefusal("Customer account ${acct.accountNo} is ${acct.status}; credit charges require an OPEN account")
+                }
+                if (!isOnline && acct.offlineCap != null && chargeAmount > acct.offlineCap) {
+                    throw TillRefusal(
+                        "Offline cap exceeded for ${acct.accountNo}: amount LKR ${chargeAmount.display()} > cap LKR ${acct.offlineCap.display()}",
+                    )
+                }
+                val view = toAccountView(acct, pendingByAccount)
+                val projectedBalance = view.provisionalBalance + chargeAmount
+                if (projectedBalance > acct.creditLimit) {
+                    if (acct.hardBlock) {
+                        throw TillRefusal(
+                            "Credit limit exceeded for ${acct.accountNo} (hard block): projected balance LKR ${projectedBalance.display()} > limit LKR ${acct.creditLimit.display()}",
+                        )
+                    } else {
+                        accountWarnings +=
+                            "Soft credit limit warning for ${acct.accountNo}: balance LKR ${projectedBalance.display()} exceeds limit LKR ${acct.creditLimit.display()}"
+                    }
+                }
             }
         }
 
@@ -991,6 +1042,7 @@ class TillService(
                 contentHash = hash,
                 deviceSeq = seq,
                 tenders = tenderRecords,
+                accountWarnings = accountWarnings,
             )
             store.saveReceipt(receipt)
             store.appendOutbox(
@@ -1061,6 +1113,191 @@ class TillService(
             listOf(TenderInput(kind = "QR", amount = gross, reference = reference)),
             resumedParkedSaleId,
         )
+    }
+
+    /** Sells the basket against a customer's khata credit account (FR-PAY-010, doc 27A §7.3). */
+    suspend fun sellForAccount(basket: Basket, customerAccountId: String, resumedParkedSaleId: String? = null): IssuedReceipt {
+        val gross = basket.total
+        return sell(
+            basket,
+            listOf(TenderInput(kind = "ACCOUNT", amount = gross, customerAccountId = customerAccountId)),
+            resumedParkedSaleId,
+        )
+    }
+
+    /**
+     * Searches active/suspended customer credit accounts in the snapshot decorated with local
+     * unacknowledged charges and CPR repayments (provisional balance per doc 27A §7.3).
+     */
+    suspend fun customerAccounts(query: String = "", limit: Int = 20): List<CustomerAccountView> = lock.withLock {
+        requireNotLocked()
+        val op = operator ?: throw TillRefusal("Sign in first")
+        requireCustomerAccessPermission(op)
+        val pending = pendingAccountMovements()
+        catalogue.searchCustomers(query, limit).map { toAccountView(it, pending) }
+    }
+
+    /**
+     * Returns the current provisional view for a single customer credit account, or null if absent.
+     */
+    suspend fun customerAccountView(accountId: String): CustomerAccountView? = lock.withLock {
+        requireNotLocked()
+        val op = operator ?: throw TillRefusal("Sign in first")
+        requireCustomerAccessPermission(op)
+        val acct = catalogue.customerByAccountId(accountId) ?: return@withLock null
+        toAccountView(acct, pendingAccountMovements())
+    }
+
+    /**
+     * Records an offline/online customer khata repayment (CPR bundle -> customer_payment.issued.v1).
+     * Allocates a document number from the till position's CPR series and updates provisional balances.
+     */
+    suspend fun recordCustomerRepayment(
+        accountId: String,
+        amount: Money,
+        method: String = "CASH",
+        reference: String? = null,
+        operationId: String? = null,
+    ): CustomerPaymentRecord = lock.withLock {
+        val identity = requireDevice()
+        requireNotRevoked()
+        requireNotLocked()
+        val cprSeriesId = identity.cprSeriesId?.takeIf { it.isNotBlank() }
+            ?: throw TillRefusal("No khata repayment (CPR) series is configured for this till position")
+        val cashier = operator ?: throw TillRefusal("Sign in first")
+        requireCustomerAccessPermission(cashier)
+        val session = store.openSession() ?: throw TillRefusal("Open a session first")
+        if (operationId != null && store.customerPayment(operationId) != null) {
+            throw TillRefusal("Customer repayment $operationId was already recorded")
+        }
+        if (amount <= Money.ZERO) {
+            throw TillRefusal("Repayment amount must be positive")
+        }
+        val upperMethod = method.trim().uppercase()
+        if (upperMethod != "CASH") {
+            throw TillRefusal("Till khata repayments accept CASH only")
+        }
+        val trimmedAccountId = accountId.trim()
+        if (trimmedAccountId.isEmpty()) {
+            throw TillRefusal("Select a customer credit account")
+        }
+        val acct = catalogue.customerByAccountId(trimmedAccountId)
+            ?: throw TillRefusal("Customer credit account not found in snapshot")
+        if (acct.status != "OPEN" && acct.status != "SUSPENDED") {
+            throw TillRefusal("Customer account ${acct.accountNo} is ${acct.status} and cannot accept repayments at the till")
+        }
+        val viewBefore = toAccountView(acct, pendingAccountMovements())
+        val balanceBefore = viewBefore.provisionalBalance
+        val balanceAfter = balanceBefore - amount
+        val reading = clockReading()
+        val occurredAtSec = Times.wholeSecond(reading.occurredAt).epochSeconds
+        val cprKey = Settings.docNumberKey("CPR")
+        val prefix = identity.cprPrefix?.takeIf { it.isNotBlank() }
+            ?: identity.receiptPrefix.replace("-RCT", "-CPR").ifEmpty { "CPR" }
+        val customerDisplay = acct.name.get(shopLanguage)
+        val cleanedRef = reference?.trim()?.takeIf { it.isNotEmpty() }
+
+        val recorded = store.transaction {
+            val docNumber = next(cprKey)
+            val seq = next(Settings.NEXT_DEVICE_SEQ)
+            val docId = operationId ?: ids.next()
+            val payment = CustomerPaymentRecord(
+                documentId = docId,
+                sessionId = session.sessionId,
+                accountId = acct.accountId,
+                customerId = acct.customerId,
+                accountNo = acct.accountNo,
+                customerName = customerDisplay,
+                seriesId = cprSeriesId,
+                docNumber = docNumber,
+                docNumberDisplay = "$prefix-$docNumber",
+                method = upperMethod,
+                amount = amount,
+                reference = cleanedRef,
+                businessDate = session.businessDate,
+                occurredAt = occurredAtSec,
+                operatorUserId = cashier.userId,
+                operatorName = cashier.displayName,
+                deviceSeq = seq,
+                balanceBefore = balanceBefore,
+                balanceAfter = balanceAfter,
+            )
+            val payload = Facts.customerPaymentPayload(identity, payment, cprSeriesId)
+            store.saveCustomerPayment(payment)
+            store.appendOutbox(
+                Facts.event(
+                    eventId = ids.next(),
+                    eventType = "customer_payment.issued.v1",
+                    deviceSeq = seq,
+                    occurredAt = reading.occurredAt,
+                    zone = clock.zone,
+                    actorUserId = cashier.userId,
+                    payload = payload,
+                    aggregateType = "customer_payment",
+                    aggregateId = docId,
+                    rawInstant = reading.rawInstant,
+                    offlineTimed = reading.offlineTimed,
+                    clockOffsetMs = reading.clockOffsetMs,
+                ),
+            )
+            payment
+        }
+        publishStatus()
+        recorded
+    }
+
+    private fun requireCustomerAccessPermission(op: Operator) {
+        val isTrial = op.userId == store.setting(Settings.TRIAL_OPERATOR_ID)
+        val allowed = isTrial ||
+            TillPolicy.RECEIPT_ISSUE_PERMISSION in op.permissions ||
+            TillPolicy.CUSTOMER_PAYMENT_RECORD_PERMISSION in op.permissions
+        if (!allowed) {
+            throw TillRefusal("${op.displayName} may not process customer credit or khata repayments")
+        }
+    }
+
+    private fun toAccountView(
+        account: CustomerAccount,
+        pendingByAccount: Map<String, Pair<Money, Money>>,
+    ): CustomerAccountView {
+        val (charges, repayments) = pendingByAccount[account.accountId] ?: (Money.ZERO to Money.ZERO)
+        return CustomerAccountView(
+            account = account,
+            pendingCharges = charges,
+            pendingRepayments = repayments,
+        )
+    }
+
+    /** Computes net unacknowledged (pendingCharges, pendingRepayments) per customer account_id from outbox. */
+    private fun pendingAccountMovements(): Map<String, Pair<Money, Money>> {
+        val entries = store.pendingOutboxOfTypes(setOf("receipt.issued.v1", "customer_payment.issued.v1"))
+        if (entries.isEmpty()) return emptyMap()
+        val totals = mutableMapOf<String, Pair<Money, Money>>()
+        for (entry in entries) {
+            val root = runCatching { json.parseToJsonElement(entry.json).jsonObject }.getOrNull() ?: continue
+            val payload = root["payload"] as? JsonObject ?: continue
+            when (entry.eventType) {
+                "receipt.issued.v1" -> {
+                    val tenders = (payload["tenders"] as? JsonArray).orEmpty()
+                    for (t in tenders) {
+                        val obj = t as? JsonObject ?: continue
+                        if (!"ACCOUNT".equals(obj.str("kind"), ignoreCase = true)) continue
+                        val acctId = obj.str("customer_account_id")?.trim()?.takeIf { it.isNotEmpty() } ?: continue
+                        val amt = obj.str("amount")?.let { runCatching { Money.parse(it) }.getOrNull() } ?: continue
+                        val cur = totals[acctId] ?: (Money.ZERO to Money.ZERO)
+                        totals[acctId] = (cur.first + amt) to cur.second
+                    }
+                }
+                "customer_payment.issued.v1" -> {
+                    val payment = payload["payment"] as? JsonObject ?: continue
+                    val acctId = payment.str("customer_account_id")?.trim()?.takeIf { it.isNotEmpty() } ?: continue
+                    val amt = payment.str("amount")?.let { runCatching { Money.parse(it) }.getOrNull() } ?: continue
+                    val cur = totals[acctId] ?: (Money.ZERO to Money.ZERO)
+                    totals[acctId] = cur.first to (cur.second + amt)
+                }
+            }
+        }
+        return totals
     }
 
     /**
@@ -1352,13 +1589,14 @@ class TillService(
         if (counted.cents < 0) throw TillRefusal("The count cannot be negative")
         val receipts = store.receiptsOfSession(session.sessionId)
         val movements = store.cashMovementsOfSession(session.sessionId)
-        val open = ZReport.of(session, receipts, cashMovements = movements)
+        val customerPayments = store.customerPaymentsOfSession(session.sessionId)
+        val open = ZReport.of(session, receipts, cashMovements = movements, customerPayments = customerPayments)
         val reading = clockReading()
         val now = reading.occurredAt
         val closing = session.copy(
             closedAt = Times.wholeSecond(now).epochSeconds,
             countedCash = counted,
-            expectedCash = SessionRules.expectedCash(session, open.cashSales, open.drops, open.payouts),
+            expectedCash = SessionRules.expectedCash(session, open.cashSales, open.drops, open.payouts, open.cashRepayments),
         )
         val closed = store.transaction {
             store.parkedSalesOfSession(session.sessionId).forEach {
@@ -1373,12 +1611,17 @@ class TillService(
             closing.copy(closedSeq = fact.deviceSeq).also { store.saveSession(it) }
         }
         publishStatus()
-        zReportOf(closed, receipts, movements)
+        zReportOf(closed, receipts, movements, customerPayments)
     }
 
     suspend fun zReport(sessionId: String): ZReport? = lock.withLock {
         store.session(sessionId)?.let {
-            zReportOf(it, store.receiptsOfSession(it.sessionId), store.cashMovementsOfSession(it.sessionId))
+            zReportOf(
+                it,
+                store.receiptsOfSession(it.sessionId),
+                store.cashMovementsOfSession(it.sessionId),
+                store.customerPaymentsOfSession(it.sessionId),
+            )
         }
     }
 
@@ -1386,12 +1629,14 @@ class TillService(
         session: SessionRecord,
         receipts: List<IssuedReceipt>,
         cashMovements: List<CashMovementRecord> = emptyList(),
+        customerPayments: List<CustomerPaymentRecord> = emptyList(),
     ): ZReport =
         ZReport.of(
             session,
             receipts,
-            store.quarantinedAmong(ZReport.factsOf(session, receipts, cashMovements)),
+            store.quarantinedAmong(ZReport.factsOf(session, receipts, cashMovements, customerPayments)),
             cashMovements,
+            customerPayments,
         )
 
     // ================================================================= problems for the office
@@ -1828,6 +2073,15 @@ class TillService(
                 store.putSetting(Settings.NEXT_RECEIPT_NUMBER, (maxNumber + 1).toString())
                 store.addAnomaly(
                     Anomaly(Anomaly.COUNTER_REPAIRED, null, null, "RECEIPT_NUMBER", "The next receipt number was $nextNumber but $maxNumber is already issued; moved to ${maxNumber + 1}", at),
+                )
+            }
+            val cprKey = Settings.docNumberKey("CPR")
+            val maxCprNumber = store.maxCustomerPaymentNumber()
+            val nextCprNumber = counter(cprKey)
+            if (maxCprNumber != null && nextCprNumber <= maxCprNumber) {
+                store.putSetting(cprKey, (maxCprNumber + 1).toString())
+                store.addAnomaly(
+                    Anomaly(Anomaly.COUNTER_REPAIRED, null, null, "CPR_NUMBER", "The next CPR number was $nextCprNumber but $maxCprNumber is already issued; moved to ${maxCprNumber + 1}", at),
                 )
             }
             val maxSeq = maxOf(store.maxOutboxSeq() ?: 0, counterOr(Settings.LAST_ACKNOWLEDGED, 0))
