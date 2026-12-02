@@ -27,6 +27,6 @@ class ApplyLotRepriceRevokedIntegrationTest extends PostgresIntegrationTest {
                         Ids.next(),
                         new BigDecimal("100.0000")))
                 .isInstanceOf(DataAccessException.class)
-                .hasMessageContaining("permission denied for function apply_lot_reprice");
+                .hasRootCauseMessage("ERROR: permission denied for function apply_lot_reprice");
     }
 }

@@ -46,43 +46,14 @@ class InventorySchemaIntegrationTest extends PostgresIntegrationTest {
     }
 
     @Test
-    void repricingProcedureEnforcesScopeUserAuditAndCostInvariants() {
-        // 1. Direct call without OWN scope is refused
+    void repricingProcedureIsRevokedFromRuntimeRole() {
+        // W5-15 & W5-16: Direct call to apply_lot_reprice is revoked from app_rw
         assertThatThrownBy(() -> appJdbc.execute(
                         "select inventory.apply_lot_reprice(gen_random_uuid(), gen_random_uuid(), 10.00)"))
                 .isInstanceOf(DataAccessException.class)
                 .satisfies(e -> assertThat(
                                 ((DataAccessException) e).getMostSpecificCause().getMessage())
-                        .contains("m5.scope.own_required"));
-
-        // 2. Direct call without authenticated user is refused
-        assertThatThrownBy(() -> appJdbc.execute("select set_config('app.scope_class', 'OWN', true), "
-                        + "set_config('app.scope_entity_id', gen_random_uuid()::text, true), "
-                        + "inventory.apply_lot_reprice(gen_random_uuid(), gen_random_uuid(), 10.00)"))
-                .isInstanceOf(DataAccessException.class)
-                .satisfies(e -> assertThat(
-                                ((DataAccessException) e).getMostSpecificCause().getMessage())
-                        .contains("m5.reprice.user_required"));
-
-        // 3. Direct call with negative cost is refused
-        assertThatThrownBy(() -> appJdbc.execute("select set_config('app.scope_class', 'OWN', true), "
-                        + "set_config('app.scope_entity_id', gen_random_uuid()::text, true), "
-                        + "set_config('app.user_id', gen_random_uuid()::text, true), "
-                        + "inventory.apply_lot_reprice(gen_random_uuid(), gen_random_uuid(), -5.00)"))
-                .isInstanceOf(DataAccessException.class)
-                .satisfies(e -> assertThat(
-                                ((DataAccessException) e).getMostSpecificCause().getMessage())
-                        .contains("m5.reprice.invalid_cost"));
-
-        // 4. Direct call without an immutable stock_repricing audit record in current transaction is refused
-        assertThatThrownBy(() -> appJdbc.execute("select set_config('app.scope_class', 'OWN', true), "
-                        + "set_config('app.scope_entity_id', gen_random_uuid()::text, true), "
-                        + "set_config('app.user_id', gen_random_uuid()::text, true), "
-                        + "inventory.apply_lot_reprice(gen_random_uuid(), gen_random_uuid(), 10.00)"))
-                .isInstanceOf(DataAccessException.class)
-                .satisfies(e -> assertThat(
-                                ((DataAccessException) e).getMostSpecificCause().getMessage())
-                        .contains("m5.reprice.audit_required"));
+                        .contains("permission denied for function apply_lot_reprice"));
     }
 
     @Test
