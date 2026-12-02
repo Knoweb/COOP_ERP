@@ -267,4 +267,16 @@ describe("StockPage", () => {
       expect(screen.getAllByText("1 SKUs").length).toBeGreaterThanOrEqual(1);
     });
   });
+
+  it("renders expiry, losses, and policies navigation links when user can view stock", async () => {
+    renderPage();
+
+    fireEvent.click(screen.getByTestId("select-location-btn"));
+
+    await waitFor(() => {
+      expect(document.querySelector('a[href="/inventory/expiry"]')).toBeTruthy();
+      expect(document.querySelector('a[href="/inventory/losses"]')).toBeTruthy();
+      expect(document.querySelector('a[href="/inventory/policies"]')).toBeTruthy();
+    });
+  });
 });
