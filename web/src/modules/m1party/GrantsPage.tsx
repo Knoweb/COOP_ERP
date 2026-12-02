@@ -31,7 +31,7 @@ export function GrantsPage() {
   const idempotencyKey = useIdempotencyKey();
 
   const [grantee, setGrantee] = useState("");
-  const [entity, setEntity] = useState("");
+  const [selectedEntities, setSelectedEntities] = useState<string[]>([]);
   const [until, setUntil] = useState("");
   const [reason, setReason] = useState("");
   const [revoking, setRevoking] = useState<ExternalGrant | null>(null);
@@ -58,13 +58,13 @@ export function GrantsPage() {
     mutationFn: () =>
       api.grantExternalView(
         // The end of the chosen day, in UTC: the grant holds through that day.
-        { granteeUserId: grantee, scopeEntityIds: entity ? [entity] : [], validUntil: `${until}T23:59:59Z`, reason: reason.trim() },
+        { granteeUserId: grantee, scopeEntityIds: selectedEntities, validUntil: `${until}T23:59:59Z`, reason: reason.trim() },
         idempotencyKey.current()
       ),
     onSuccess: () => {
       afterCommand("party.grants.granted");
       setGrantee("");
-      setEntity("");
+      setSelectedEntities([]);
       setUntil("");
       setReason("");
     },
@@ -191,24 +191,30 @@ export function GrantsPage() {
             </div>
 
             <div className="party-form-field">
-              <label htmlFor="grant-entity-select" className="party-form-field__label">
+              <span id="grant-entity-label" className="party-form-field__label">
                 {t("party.grants.entities").text}
-              </label>
-              <DropdownSelect
-                id="grant-entity-select"
-                aria-label={t("party.grants.entities").text}
-                value={entity}
-                onChange={(val) => setEntity(val)}
-                placeholder={t("party.roles.choose").text}
-                required
-                options={[
-                  { value: "", label: t("party.roles.choose").text },
-                  ...(societies.data?.items ?? []).map((society) => ({
-                    value: society.entityId,
-                    label: `${society.entityCode} ${society.legalNameEn}`
-                  }))
-                ]}
-              />
+              </span>
+              <div id="grant-entity-select" role="group" aria-labelledby="grant-entity-label" className="party-grant-entities">
+                {(societies.data?.items ?? []).map((society) => {
+                  const checked = selectedEntities.includes(society.entityId);
+                  return (
+                    <label key={society.entityId} className="party-grant-entity-option">
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={(e) => {
+                          setSelectedEntities((prev) =>
+                            e.target.checked
+                              ? [...prev, society.entityId]
+                              : prev.filter((id) => id !== society.entityId)
+                          );
+                        }}
+                      />
+                      <span>{`${society.entityCode} ${society.legalNameEn}`}</span>
+                    </label>
+                  );
+                })}
+              </div>
             </div>
 
             <div className="party-form-field">
@@ -241,7 +247,7 @@ export function GrantsPage() {
             <button
               type="submit"
               className="party-grant-submit-btn"
-              disabled={!grantee || !entity || !until || !reason.trim() || grant.isPending}
+              disabled={!grantee || selectedEntities.length === 0 || !until || !reason.trim() || grant.isPending}
             >
               <svg viewBox="0 0 20 20" width="16" height="16" fill="currentColor" aria-hidden="true">
                 <path fillRule="evenodd" d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z" clipRule="evenodd" />
