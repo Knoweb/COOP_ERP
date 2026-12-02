@@ -13,12 +13,15 @@ import lk.coopfed.knoweb.kernel.api.CommandHandler;
 import lk.coopfed.knoweb.kernel.api.EventPublisher;
 import lk.coopfed.knoweb.kernel.api.Handles;
 import lk.coopfed.knoweb.kernel.api.Ids;
+import lk.coopfed.knoweb.kernel.api.KeyedHash;
 import lk.coopfed.knoweb.kernel.api.PolicyClass;
 import lk.coopfed.knoweb.kernel.api.ProblemException;
 import lk.coopfed.knoweb.kernel.api.ScopeContext;
 import lk.coopfed.knoweb.kernel.api.Subject;
 import lk.coopfed.knoweb.m9integration.api.EmployeeRegistered;
 import lk.coopfed.knoweb.m9integration.api.RegisterEmployee;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -33,12 +36,25 @@ public class RegisterEmployeeHandler implements Handles<RegisterEmployee, UUID> 
     private final AuditFacade audit;
     private final EventPublisher events;
     private final Clock clock;
+    private final KeyedHash nicHash;
 
-    public RegisterEmployeeHandler(JdbcTemplate jdbc, AuditFacade audit, EventPublisher events, Clock clock) {
+    @Autowired
+    public RegisterEmployeeHandler(
+            JdbcTemplate jdbc,
+            AuditFacade audit,
+            EventPublisher events,
+            Clock clock,
+            @Value("${coop-erp.customers.nic-pepper:}") String nicPepper,
+            @Value("${coop-erp.security.oidc.issuer:http://localhost:8085/realms/coop}") String issuer) {
         this.jdbc = jdbc;
         this.audit = audit;
         this.events = events;
         this.clock = clock;
+        this.nicHash = KeyedHash.fromProperty("coop-erp.customers.nic-pepper", nicPepper, issuer, "dev-nic-pepper");
+    }
+
+    public RegisterEmployeeHandler(JdbcTemplate jdbc, AuditFacade audit, EventPublisher events, Clock clock) {
+        this(jdbc, audit, events, clock, "", "http://localhost:8085/realms/coop");
     }
 
     @Override
@@ -70,6 +86,13 @@ public class RegisterEmployeeHandler implements Handles<RegisterEmployee, UUID> 
                 ownerEntityId,
                 employeeNo);
 
+        String rawNic = command.nic() != null ? command.nic().trim() : null;
+        String nicDigest = (rawNic != null && !rawNic.isEmpty()) ? nicHash.hex("nic:" + rawNic.toUpperCase()) : null;
+        String nicKeyId = nicDigest != null ? nicHash.keyId() : null;
+        String nicLast4 = (rawNic != null && rawNic.length() >= 4)
+                ? rawNic.substring(rawNic.length() - 4).toUpperCase()
+                : rawNic;
+
         UUID employeeId;
         if (!existing.isEmpty()) {
             employeeId = existing.get(0);
@@ -77,7 +100,9 @@ public class RegisterEmployeeHandler implements Handles<RegisterEmployee, UUID> 
                     """
                     update integration.hr_employee
                        set full_name = ?,
-                           nic = ?,
+                           nic_hash = ?,
+                           nic_key_id = ?,
+                           nic_last4 = ?,
                            epf_no = ?,
                            hourly_rate = ?,
                            location_id = ?,
@@ -85,7 +110,9 @@ public class RegisterEmployeeHandler implements Handles<RegisterEmployee, UUID> 
                      where employee_id = ? and owner_entity_id = ?
                     """,
                     command.fullName().trim(),
-                    command.nic() != null ? command.nic().trim() : null,
+                    nicDigest,
+                    nicKeyId,
+                    nicLast4,
                     command.epfNo() != null ? command.epfNo().trim() : null,
                     command.hourlyRate(),
                     command.locationId(),
@@ -97,14 +124,16 @@ public class RegisterEmployeeHandler implements Handles<RegisterEmployee, UUID> 
             jdbc.update(
                     """
                     insert into integration.hr_employee
-                        (employee_id, owner_entity_id, employee_no, full_name, nic, epf_no, hourly_rate, location_id, status, created_at, updated_at)
-                    values (?, ?, ?, ?, ?, ?, ?, ?, 'ACTIVE', ?, ?)
+                        (employee_id, owner_entity_id, employee_no, full_name, nic_hash, nic_key_id, nic_last4, epf_no, hourly_rate, location_id, status, created_at, updated_at)
+                    values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ACTIVE', ?, ?)
                     """,
                     employeeId,
                     ownerEntityId,
                     employeeNo,
                     command.fullName().trim(),
-                    command.nic() != null ? command.nic().trim() : null,
+                    nicDigest,
+                    nicKeyId,
+                    nicLast4,
                     command.epfNo() != null ? command.epfNo().trim() : null,
                     command.hourlyRate(),
                     command.locationId(),

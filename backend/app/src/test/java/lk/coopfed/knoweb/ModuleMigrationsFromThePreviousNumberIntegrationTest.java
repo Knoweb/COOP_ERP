@@ -204,7 +204,8 @@ class ModuleMigrationsFromThePreviousNumberIntegrationTest extends PostgresInteg
                 // Wave 3 (M7M8M9-04): m7customers V0005 replaces the re-key functions in place.
                 // PGL-M3-01: m7customers V0006 adds regional registration & centralized loyalty.
                 // PGL-M3-03: m7customers V0007 adds loyalty rewards & insurance.
-                .containsEntry("m7customers", 7)
+                // W5-09: m7customers V0008 restricts insurance claim RLS to OWN society.
+                .containsEntry("m7customers", 8)
                 .containsEntry("m8reporting", 11);
 
         // What the new numbers leave in place, read from the catalogue.
@@ -480,7 +481,7 @@ class ModuleMigrationsFromThePreviousNumberIntegrationTest extends PostgresInteg
 
     /** M9's V0006 over the demo server's rows: the new posting key, the closed door, the definer function. */
     private static void assertWhatM9sV0006LeavesInPlace(JdbcTemplate admin, Map<String, Integer> after) {
-        assertThat(after).containsEntry("m9integration", 12);
+        assertThat(after).containsEntry("m9integration", 13);
         assertThat(admin.queryForObject(
                         "select relforcerowsecurity from pg_class where oid = 'integration.hr_employee'::regclass",
                         Boolean.class))
