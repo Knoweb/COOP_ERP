@@ -1,9 +1,11 @@
 package lk.coopfed.knoweb.till.ui
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -19,6 +21,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -43,16 +46,20 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.time.Instant
@@ -89,6 +96,22 @@ fun TillApp(controller: TillController, defaults: EnrolDefaults = EnrolDefaults(
                     }
                     controller.problemsShown?.let { ProblemsDialog(controller, it) }
                 }
+            } else if (
+                controller.screen == Screen.OPEN_SESSION ||
+                controller.screen == Screen.SELL ||
+                controller.screen == Screen.LOCKED
+            ) {
+                Column(Modifier.fillMaxSize()) {
+                    TopBar(controller)
+                    Banners(controller)
+                    controller.problemsShown?.let { ProblemsDialog(controller, it) }
+                    when (controller.screen) {
+                        Screen.OPEN_SESSION -> OpenSessionScreen(controller)
+                        Screen.SELL -> SellScreen(controller)
+                        Screen.LOCKED -> LockScreen(controller)
+                        else -> Unit
+                    }
+                }
             } else {
                 Column(Modifier.fillMaxSize()) {
                     TopBar(controller)
@@ -98,8 +121,7 @@ fun TillApp(controller: TillController, defaults: EnrolDefaults = EnrolDefaults(
                     Box(Modifier.fillMaxSize().padding(16.dp)) {
                         when (controller.screen) {
                             Screen.STARTING -> Text("Opening the till's database…")
-                            Screen.ENROL, Screen.SIGN_IN -> Unit
-                            Screen.OPEN_SESSION -> OpenSessionScreen(controller)
+                            Screen.ENROL, Screen.SIGN_IN, Screen.OPEN_SESSION -> Unit
                             Screen.SELL -> SellScreen(controller)
                             Screen.CLOSE_SESSION -> CloseSessionScreen(controller)
                             Screen.Z_REPORT -> ZReportScreen(controller)
@@ -128,43 +150,224 @@ data class EnrolDefaults(
 
 @Composable
 private fun TopBar(c: TillController) {
+    val uiFont = rememberPosFontFamily()
     val s = c.status
-    Row(
-        Modifier.fillMaxWidth().background(TillColors.accent).padding(horizontal = 16.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(16.dp),
-    ) {
-        Column(Modifier.weight(1f)) {
-            Text(c.shopName, color = TillColors.onAccent, fontWeight = FontWeight.Bold, fontSize = 18.sp)
-            Text(listOfNotNull(c.tillLabel, c.operatorName).joinToString(" · "), color = TillColors.onAccent, fontSize = 13.sp)
-        }
-        val (label, fg, bg) = when (s.online) {
-            true -> Triple("Online", TillColors.issuedText, TillColors.issuedBg)
-            false -> Triple("Offline", TillColors.disputedText, TillColors.disputedBg)
-            null -> Triple("Not synced yet", TillColors.text, TillColors.surfaceSubtle)
-        }
-        Text(
-            "$label · ${s.pendingFacts} to upload · snapshot v${s.snapshotVersion}",
-            color = fg, modifier = Modifier.background(bg).padding(horizontal = 10.dp, vertical = 4.dp), fontSize = 13.sp,
-        )
-        if (s.problems > 0) {
-            // Facts central refused and other problems the office must see (TWK-05).
-            OutlinedButton(onClick = { c.showProblems() }) {
-                Text("${s.problems} problem${if (s.problems == 1L) "" else "s"} for the office", color = TillColors.onAccent)
+    val (syncText, syncStyle) = syncPillStyle(c)
+    val leftContent = @Composable {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            CoopLogoMedallion(size = 38.dp, borderWidth = 1.5.dp)
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(
+                        text = c.shopName,
+                        color = LightPosPalette.textMain,
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 17.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Surface(
+                        color = LightPosPalette.pillBlushBg,
+                        shape = RoundedCornerShape(6.dp),
+                        border = BorderStroke(1.dp, LightPosPalette.pillBlushBorder),
+                    ) {
+                        Text(
+                            text = "Co-op ERP",
+                            color = LightPosPalette.primary,
+                            fontFamily = uiFont,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                        )
+                    }
+                    Surface(
+                        color = LightPosPalette.pillIndigoBg,
+                        shape = RoundedCornerShape(6.dp),
+                        border = BorderStroke(1.dp, LightPosPalette.pillIndigoBorder),
+                    ) {
+                        Text(
+                            text = "POS",
+                            color = LightPosPalette.secondary,
+                            fontFamily = uiFont,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                        )
+                    }
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(
+                        text = c.tillLabel,
+                        color = LightPosPalette.textMuted,
+                        fontFamily = uiFont,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    val operator = c.operatorName
+                    if (operator != null) {
+                        Text(
+                            text = "·",
+                            color = LightPosPalette.placeholderText,
+                            fontFamily = uiFont,
+                            fontSize = 11.5.sp,
+                        )
+                        Text(
+                            text = operator,
+                            color = LightPosPalette.primary,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
             }
         }
-        if (c.screen != Screen.ENROL && c.screen != Screen.STARTING && c.screen != Screen.LOCKED) {
-            OutlinedButton(onClick = { c.syncNow() }) { Text("Sync now", color = TillColors.onAccent) }
+    }
+    val rightContent = @Composable {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            LightStatusPill(
+                uiFont = uiFont,
+                text = syncText,
+                textColor = syncStyle.fg,
+                bgColor = syncStyle.bg,
+                borderColor = syncStyle.border,
+                dotColor = syncStyle.dot,
+            )
+            if (s.problems > 0) {
+                // Facts central refused and other problems the office must see (TWK-05).
+                HeaderActionButton(
+                    text = "${s.problems} problem${if (s.problems == 1L) "" else "s"} for the office",
+                    textColor = LightPosPalette.alertText,
+                    borderColor = LightPosPalette.alertBorder,
+                    bgColor = LightPosPalette.alertBg,
+                    onClick = { c.showProblems() },
+                )
+            }
+            if (c.screen != Screen.ENROL && c.screen != Screen.STARTING && c.screen != Screen.LOCKED) {
+                HeaderActionButton(
+                    text = "Sync now",
+                    textColor = LightPosPalette.textMain,
+                    borderColor = LightPosPalette.headerBorder,
+                    onClick = { c.syncNow() },
+                )
+            }
+            if (c.canEnterShopManagement && c.screen == Screen.SELL) {
+                HeaderActionButton(
+                    text = "Shop Mgmt",
+                    textColor = LightPosPalette.secondary,
+                    borderColor = LightPosPalette.pillIndigoBorder,
+                    bgColor = LightPosPalette.pillIndigoBg,
+                    onClick = { c.enterShopManagement() },
+                )
+            }
+            if (c.screen in setOf(Screen.SHOP_MGMT_HOME, Screen.SHOP_GRN, Screen.SHOP_COUNT, Screen.SHOP_WRITEOFF, Screen.SHOP_REPACK, Screen.SHOP_TRANSFER)) {
+                HeaderActionButton(
+                    text = "Sales Mode",
+                    textColor = LightPosPalette.primary,
+                    borderColor = LightPosPalette.pillBlushBorder,
+                    bgColor = LightPosPalette.pillBlushBg,
+                    onClick = { c.exitShopManagement() },
+                )
+            }
+            if (c.operatorName != null && c.screen != Screen.SIGN_IN && c.screen != Screen.LOCKED) {
+                HeaderActionButton(
+                    text = "Lock",
+                    textColor = LightPosPalette.textMain,
+                    borderColor = LightPosPalette.headerBorder,
+                    onClick = { c.lock() },
+                )
+                HeaderActionButton(
+                    text = "Sign out",
+                    textColor = LightPosPalette.primary,
+                    borderColor = LightPosPalette.pillBlushBorder,
+                    bgColor = LightPosPalette.pillBlushBg,
+                    onClick = { c.signOut() },
+                )
+            }
         }
-        if (c.canEnterShopManagement && c.screen == Screen.SELL) {
-            OutlinedButton(onClick = { c.enterShopManagement() }) { Text("Shop Mgmt", color = TillColors.onAccent) }
+    }
+
+    Column(Modifier.fillMaxWidth()) {
+        Box(
+            Modifier.fillMaxWidth().height(3.dp).background(
+                androidx.compose.ui.graphics.Brush.horizontalGradient(
+                    colors = listOf(LightPosPalette.primary, LightPosPalette.primaryMid, LightPosPalette.secondary),
+                ),
+            ),
+        )
+        Surface(
+            color = LightPosPalette.headerBg,
+            shadowElevation = 2.dp,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 10.dp)) {
+                if (maxWidth >= 900.dp) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Box(Modifier.weight(1f)) { leftContent() }
+                        rightContent()
+                    }
+                } else {
+                    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        leftContent()
+                        rightContent()
+                    }
+                }
+            }
         }
-        if (c.screen in setOf(Screen.SHOP_MGMT_HOME, Screen.SHOP_GRN, Screen.SHOP_COUNT, Screen.SHOP_WRITEOFF, Screen.SHOP_REPACK, Screen.SHOP_TRANSFER)) {
-            OutlinedButton(onClick = { c.exitShopManagement() }) { Text("Sales Mode", color = TillColors.onAccent) }
-        }
-        if (c.operatorName != null && c.screen != Screen.SIGN_IN && c.screen != Screen.LOCKED) {
-            OutlinedButton(onClick = { c.lock() }) { Text("Lock", color = TillColors.onAccent) }
-            OutlinedButton(onClick = { c.signOut() }) { Text("Sign out", color = TillColors.onAccent) }
+        HorizontalDivider(color = LightPosPalette.headerBorder)
+    }
+}
+
+@Composable
+private fun HeaderActionButton(
+    text: String,
+    textColor: Color,
+    borderColor: Color,
+    bgColor: Color = Color.White,
+    onClick: () -> Unit,
+) {
+    Surface(
+        color = bgColor,
+        shape = RoundedCornerShape(10.dp),
+        border = BorderStroke(1.dp, borderColor),
+        modifier = Modifier
+            .height(34.dp)
+            .pointerHoverIcon(PointerIcon.Hand),
+    ) {
+        OutlinedButton(
+            onClick = onClick,
+            shape = RoundedCornerShape(10.dp),
+            border = null,
+            contentPadding = PaddingValues(horizontal = 11.dp, vertical = 0.dp),
+            modifier = Modifier.height(34.dp),
+        ) {
+            Text(
+                text = text,
+                color = textColor,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                softWrap = false,
+                maxLines = 1,
+            )
         }
     }
 }
@@ -227,105 +430,7 @@ private fun Panel(title: String, content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun LockScreen(c: TillController) {
-    val currentOp = c.operator
-    val trial = currentOp?.pinHash == null && c.trialCashierOffered
-    var switching by remember { mutableStateOf(false) }
-    var chosen by remember { mutableStateOf<Operator?>(null) }
-    var pin by remember { mutableStateOf("") }
-    val focus = remember { FocusRequester() }
-    LaunchedEffect(Unit) { focus.requestFocus() }
-
-    Panel("Till locked") {
-        if (!switching) {
-            if (trial) {
-                Text(
-                    "The till locked due to inactivity. Continue as trial cashier to resume.",
-                    color = TillColors.textMuted,
-                )
-            } else {
-                Text(
-                    "The till locked due to inactivity. Enter PIN for ${currentOp?.displayName ?: "operator"} to resume.",
-                    color = TillColors.textMuted,
-                )
-                OutlinedTextField(
-                    pin, { pin = it.filter(Char::isDigit).take(8) },
-                    label = { Text("PIN for ${currentOp?.displayName ?: "operator"}") },
-                    singleLine = true,
-                    visualTransformation = PasswordVisualTransformation(),
-                    modifier = Modifier.fillMaxWidth().focusRequester(focus),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword, imeAction = ImeAction.Done),
-                    keyboardActions = KeyboardActions(onDone = { if (pin.length >= 4) c.unlock(pin) }),
-                )
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = { c.unlock(pin) }, enabled = !c.busy && (trial || pin.length >= 4)) {
-                    Text(if (c.busy) "Checking…" else "Unlock")
-                }
-                if (c.operators.isNotEmpty()) {
-                    OutlinedButton(onClick = { switching = true; pin = "" }) {
-                        Text("Switch operator")
-                    }
-                }
-            }
-        } else {
-            Text("Select colleague and enter PIN to switch operator and unlock:", color = TillColors.textMuted)
-            c.operators.forEach { op ->
-                Text(
-                    op.displayName,
-                    modifier = Modifier.fillMaxWidth().clickable { chosen = op; pin = "" }
-                        .background(if (chosen == op) TillColors.issuedBg else TillColors.surface).padding(10.dp),
-                )
-            }
-            chosen?.let { op ->
-                OutlinedTextField(
-                    pin, { pin = it.filter(Char::isDigit).take(8) },
-                    label = { Text("PIN for ${op.displayName}") },
-                    singleLine = true,
-                    visualTransformation = PasswordVisualTransformation(),
-                    modifier = Modifier.fillMaxWidth(),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword, imeAction = ImeAction.Done),
-                    keyboardActions = KeyboardActions(onDone = { if (pin.length >= 4) c.unlockWithOperator(op, pin) }),
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = { c.unlockWithOperator(op, pin) }, enabled = !c.busy && pin.length >= 4) {
-                        Text(if (c.busy) "Checking…" else "Unlock as ${op.displayName}")
-                    }
-                    OutlinedButton(onClick = { switching = false; pin = "" }) {
-                        Text("Back")
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun OpenSessionScreen(c: TillController) {
-    var float by remember { mutableStateOf("2000.00") }
-    var correcting by remember { mutableStateOf(false) }
-    Panel("Open the session") {
-        Text("Count the float into the drawer and key it.", color = TillColors.textMuted)
-        OutlinedTextField(
-            float, { float = it }, label = { Text("Float (LKR)") }, singleLine = true,
-            keyboardActions = KeyboardActions(onDone = { c.openSession(float) }),
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done),
-        )
-        Button(onClick = { c.openSession(float) }, enabled = !c.busy) { Text("Open session") }
-        val date = c.businessDate
-        if (date != null) {
-            Text("The till's business date: $date", color = TillColors.textMuted)
-            // A date opened from a wrong PC clock is corrected by a supervisor (decision D-4).
-            if (c.clockDate?.let { it < date } == true) {
-                OutlinedButton(onClick = { correcting = true }) { Text("Move the business date back (supervisor)") }
-            }
-        }
-    }
-    if (correcting) BusinessDateDialog(c) { correcting = false }
-}
-
-@Composable
-private fun BusinessDateDialog(c: TillController, close: () -> Unit) {
+internal fun BusinessDateDialog(c: TillController, close: () -> Unit) {
     var date by remember { mutableStateOf(c.clockDate?.toString() ?: "") }
     var supervisor by remember { mutableStateOf(c.supervisors.firstOrNull()) }
     var pin by remember { mutableStateOf("") }
@@ -370,255 +475,7 @@ private fun BusinessDateDialog(c: TillController, close: () -> Unit) {
 }
 
 @Composable
-private fun SellScreen(c: TillController) {
-    var scan by remember { mutableStateOf("") }
-    var results by remember { mutableStateOf<List<Item>>(emptyList()) }
-    var payingMode by remember { mutableStateOf<String?>(null) }
-    var cashMovementMode by remember { mutableStateOf<String?>(null) }
-    var showParked by remember { mutableStateOf(false) }
-    var showKhataRepayment by remember { mutableStateOf(false) }
-    val scanFocus = remember { FocusRequester() }
-    LaunchedEffect(payingMode, cashMovementMode, showKhataRepayment, c.needsPrice) {
-        if (payingMode == null && cashMovementMode == null && !showKhataRepayment && c.needsPrice == null) scanFocus.requestFocus()
-    }
-
-    Row(
-        Modifier.fillMaxSize().onPreviewKeyEvent { e ->
-            if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-            when (e.key) {
-                Key.F2 -> { if (c.lines.isNotEmpty()) payingMode = "CASH"; true }
-                Key.F3 -> { if (c.lines.isNotEmpty()) payingMode = "CARD"; true }
-                Key.F4 -> { if (c.lines.isNotEmpty()) payingMode = "WALLET"; true }
-                Key.F5 -> { if (c.lines.isNotEmpty()) payingMode = "QR"; true }
-                Key.F6 -> { if (c.lines.isNotEmpty()) payingMode = "ACCOUNT"; true }
-                Key.F7 -> { cashMovementMode = "DROP"; true }
-                Key.F8 -> { cashMovementMode = "PAYOUT"; true }
-                Key.F9 -> { showKhataRepayment = true; true }
-                Key.F10 -> { c.toCloseSession(); true }
-                else -> false
-            }
-        },
-        horizontalArrangement = Arrangement.spacedBy(16.dp),
-    ) {
-        Column(Modifier.weight(3f).fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                if (c.customerClass == null && c.beneficiaryMode == TillController.BeneficiaryMode.NONE) {
-                    Button(onClick = { c.clearBeneficiary() }) { Text("General") }
-                } else {
-                    OutlinedButton(onClick = { c.clearBeneficiary() }) { Text("General") }
-                }
-
-                if (c.customerClass == "MEMBER" || c.beneficiaryMode == TillController.BeneficiaryMode.MEMBER) {
-                    Button(onClick = {
-                        if (c.customerClass == "MEMBER") c.clearBeneficiary()
-                        else c.selectBeneficiaryMode(TillController.BeneficiaryMode.MEMBER)
-                    }) {
-                        Text(if (c.customerClass == "MEMBER") "Member: Applied" else "Member (Scanning...)")
-                    }
-                } else {
-                    OutlinedButton(onClick = { c.selectBeneficiaryMode(TillController.BeneficiaryMode.MEMBER) }) {
-                        Text("Member")
-                    }
-                }
-
-                if (c.customerClass == "EMPLOYEE" || c.beneficiaryMode == TillController.BeneficiaryMode.EMPLOYEE) {
-                    Button(onClick = {
-                        if (c.customerClass == "EMPLOYEE") c.clearBeneficiary()
-                        else c.selectBeneficiaryMode(TillController.BeneficiaryMode.EMPLOYEE)
-                    }) {
-                        Text(if (c.customerClass == "EMPLOYEE") "Employee: Applied" else "Employee (Entering...)")
-                    }
-                } else {
-                    OutlinedButton(onClick = { c.selectBeneficiaryMode(TillController.BeneficiaryMode.EMPLOYEE) }) {
-                        Text("Employee")
-                    }
-                }
-            }
-            val scanLabel = when (c.beneficiaryMode) {
-                TillController.BeneficiaryMode.MEMBER -> "Scan or enter Member card barcode, then Enter"
-                TillController.BeneficiaryMode.EMPLOYEE -> "Enter Employee number, then Enter"
-                TillController.BeneficiaryMode.NONE -> "Scan or type a barcode or name, then Enter"
-            }
-            OutlinedTextField(
-                scan,
-                { scan = it; results = if (c.beneficiaryMode == TillController.BeneficiaryMode.NONE && it.length >= 2 && !it.all(Char::isDigit)) c.search(it) else emptyList() },
-                label = { Text(scanLabel) },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth().focusRequester(scanFocus),
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                keyboardActions = KeyboardActions(onDone = {
-                    results = if (results.size == 1) { c.add(results.single()); emptyList() } else c.scan(scan)
-                    scan = ""
-                }),
-            )
-            if (results.isNotEmpty()) {
-                Surface(tonalElevation = 2.dp) {
-                    Column {
-                        results.take(8).forEach { item ->
-                            Row(
-                                Modifier.fillMaxWidth().clickable { c.add(item); results = emptyList(); scan = "" }.padding(8.dp),
-                            ) {
-                                Text("${item.name.en}  ${item.name.si ?: ""}", Modifier.weight(1f))
-                                Text(item.price?.display() ?: "no price", color = TillColors.textMuted)
-                            }
-                        }
-                    }
-                }
-            }
-            Basket(c)
-        }
-        Column(
-            Modifier.weight(2f).verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            Surface(Modifier.fillMaxWidth(), tonalElevation = 1.dp) {
-                Column(Modifier.padding(8.dp)) {
-                    Text("Total", color = TillColors.textMuted, fontSize = 12.sp)
-                    Text("LKR ${c.total.display()}", fontSize = 28.sp, fontWeight = FontWeight.Bold)
-                    Text("${c.lines.size} lines", color = TillColors.textMuted, fontSize = 12.sp)
-                }
-            }
-            val compactPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
-            CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 32.dp) {
-                Button(
-                    onClick = { payingMode = "CASH" },
-                    enabled = c.lines.isNotEmpty() && !c.busy,
-                    contentPadding = compactPadding,
-                    modifier = Modifier.fillMaxWidth().height(42.dp),
-                ) {
-                    Text("Cash  (F2)", fontSize = 17.sp)
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-                    Button(
-                        onClick = { payingMode = "CARD" },
-                        enabled = c.lines.isNotEmpty() && !c.busy,
-                        contentPadding = compactPadding,
-                        modifier = Modifier.weight(1f).height(34.dp),
-                    ) {
-                        Text("Card (F3)", fontSize = 12.sp)
-                    }
-                    Button(
-                        onClick = { payingMode = "WALLET" },
-                        enabled = c.lines.isNotEmpty() && !c.busy,
-                        contentPadding = compactPadding,
-                        modifier = Modifier.weight(1f).height(34.dp),
-                    ) {
-                        Text("Wallet (F4)", fontSize = 12.sp)
-                    }
-                    Button(
-                        onClick = { payingMode = "QR" },
-                        enabled = c.lines.isNotEmpty() && !c.busy,
-                        contentPadding = compactPadding,
-                        modifier = Modifier.weight(1f).height(34.dp),
-                    ) {
-                        Text("QR (F5)", fontSize = 12.sp)
-                    }
-                }
-                Button(
-                    onClick = { payingMode = "ACCOUNT" },
-                    enabled = c.lines.isNotEmpty() && !c.busy,
-                    contentPadding = compactPadding,
-                    modifier = Modifier.fillMaxWidth().height(36.dp),
-                ) {
-                    Text("Account / Khata (F6)", fontSize = 13.sp)
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-                    OutlinedButton(
-                        onClick = { cashMovementMode = "DROP" },
-                        enabled = !c.busy,
-                        contentPadding = compactPadding,
-                        modifier = Modifier.weight(1f).height(32.dp),
-                    ) {
-                        Text("Drop (F7)", fontSize = 12.sp)
-                    }
-                    OutlinedButton(
-                        onClick = { cashMovementMode = "PAYOUT" },
-                        enabled = !c.busy,
-                        contentPadding = compactPadding,
-                        modifier = Modifier.weight(1f).height(32.dp),
-                    ) {
-                        Text("Pay-out (F8)", fontSize = 12.sp)
-                    }
-                }
-                OutlinedButton(
-                    onClick = { showKhataRepayment = true },
-                    enabled = !c.busy,
-                    contentPadding = compactPadding,
-                    modifier = Modifier.fillMaxWidth().height(32.dp),
-                ) {
-                    Text("Khata Repayment (F9)", fontSize = 12.sp)
-                }
-                OutlinedButton(
-                    onClick = { c.clearSale() },
-                    enabled = c.lines.isNotEmpty(),
-                    contentPadding = compactPadding,
-                    modifier = Modifier.fillMaxWidth().height(32.dp),
-                ) { Text("Clear the sale", fontSize = 12.sp) }
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-                    OutlinedButton(
-                        onClick = { c.parkSale() },
-                        enabled = c.lines.isNotEmpty() && !c.busy,
-                        contentPadding = compactPadding,
-                        modifier = Modifier.weight(1f).height(32.dp),
-                    ) { Text("Park sale", fontSize = 12.sp) }
-                    OutlinedButton(
-                        onClick = { c.refreshParkedSales { showParked = true } },
-                        enabled = !c.busy,
-                        contentPadding = compactPadding,
-                        modifier = Modifier.weight(1f).height(32.dp),
-                    ) { Text("Parked sales", fontSize = 12.sp) }
-                }
-                OutlinedButton(
-                    onClick = { c.reprintLast() },
-                    enabled = c.lastReceipt != null,
-                    contentPadding = compactPadding,
-                    modifier = Modifier.fillMaxWidth().height(32.dp),
-                ) {
-                    Text("Reprint ${c.lastReceipt?.numberDisplay ?: "last receipt"}", fontSize = 12.sp)
-                }
-                if (c.canEnterShopManagement) {
-                    OutlinedButton(
-                        onClick = { c.enterShopManagement() },
-                        contentPadding = compactPadding,
-                        modifier = Modifier.fillMaxWidth().height(32.dp),
-                    ) {
-                        Text("Shop Management", fontSize = 12.sp)
-                    }
-                }
-                OutlinedButton(
-                    onClick = { c.toCloseSession() },
-                    contentPadding = compactPadding,
-                    modifier = Modifier.fillMaxWidth().height(34.dp),
-                ) { Text("Close the session  (F10)", fontSize = 13.sp) }
-            }
-            c.lastReceipt?.let { r ->
-                Text("Last: ${r.numberDisplay} · LKR ${r.gross.display()} · change ${r.change.display()}", color = TillColors.textMuted, fontSize = 12.sp)
-            }
-            c.lastRepayment?.let { p ->
-                Text("Last CPR: ${p.docNumberDisplay} · LKR ${p.amount.display()} · ${p.accountNo}", color = TillColors.textMuted, fontSize = 12.sp)
-            }
-            Text("Printer: ${c.printerDescription}", color = TillColors.textMuted, fontSize = 11.sp)
-        }
-    }
-    when (payingMode) {
-        "CASH" -> CashDialog(c) { payingMode = null }
-        "CARD", "WALLET", "QR" -> DigitalPayDialog(c, payingMode!!) { payingMode = null }
-        "ACCOUNT" -> AccountPayDialog(c) { payingMode = null }
-    }
-    cashMovementMode?.let { mode ->
-        CashMovementDialog(c, mode) { cashMovementMode = null }
-    }
-    if (showKhataRepayment) {
-        KhataRepaymentDialog(c) { showKhataRepayment = false }
-    }
-    if (showParked) {
-        ParkedSalesDialog(c) { showParked = false }
-    }
-    c.needsPrice?.let { PriceDialog(c, it) }
-}
-
-@Composable
-private fun ParkedSalesDialog(c: TillController, close: () -> Unit) {
+internal fun ParkedSalesDialog(c: TillController, close: () -> Unit) {
     AlertDialog(
         onDismissRequest = close,
         title = { Text("Parked sales") },
@@ -658,7 +515,7 @@ private fun ParkedSalesDialog(c: TillController, close: () -> Unit) {
 }
 
 @Composable
-private fun CashMovementDialog(c: TillController, mode: String, close: () -> Unit) {
+internal fun CashMovementDialog(c: TillController, mode: String, close: () -> Unit) {
     var amount by remember { mutableStateOf("") }
     var reason by remember { mutableStateOf("") }
     val focus = remember { FocusRequester() }
@@ -706,30 +563,7 @@ private fun CashMovementDialog(c: TillController, mode: String, close: () -> Uni
 }
 
 @Composable
-private fun Basket(c: TillController) {
-    Surface(Modifier.fillMaxWidth(), tonalElevation = 1.dp) {
-        LazyColumn(Modifier.fillMaxWidth()) {
-            itemsIndexed(c.lines) { i, line ->
-                Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(line.item.name.en, fontWeight = FontWeight.Medium)
-                        line.item.name.si?.let { Text(it, color = TillColors.textMuted, fontSize = 13.sp) }
-                    }
-                    TextButton(onClick = { c.changeQty(i, -1) }) { Text("−") }
-                    Text(line.qty.display(), Modifier.width(40.dp), textAlign = TextAlign.Center)
-                    TextButton(onClick = { c.changeQty(i, +1) }) { Text("+") }
-                    Text("× ${line.unitPrice.display()}", Modifier.width(110.dp), textAlign = TextAlign.End, color = TillColors.textMuted)
-                    Text(line.total.display(), Modifier.width(120.dp), textAlign = TextAlign.End, fontWeight = FontWeight.Bold)
-                    TextButton(onClick = { c.removeLine(i) }) { Text("Remove") }
-                }
-                HorizontalDivider()
-            }
-        }
-    }
-}
-
-@Composable
-private fun CashDialog(c: TillController, close: () -> Unit) {
+internal fun CashDialog(c: TillController, close: () -> Unit) {
     var given by remember { mutableStateOf(c.total.plain()) }
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
@@ -757,7 +591,7 @@ private fun CashDialog(c: TillController, close: () -> Unit) {
 }
 
 @Composable
-private fun DigitalPayDialog(c: TillController, kind: String, close: () -> Unit) {
+internal fun DigitalPayDialog(c: TillController, kind: String, close: () -> Unit) {
     var reference by remember { mutableStateOf("") }
     val focus = remember { FocusRequester() }
     val isOnline = c.status.online == true
@@ -823,7 +657,7 @@ private fun DigitalPayDialog(c: TillController, kind: String, close: () -> Unit)
 }
 
 @Composable
-private fun PriceDialog(c: TillController, item: Item) {
+internal fun PriceDialog(c: TillController, item: Item) {
     var price by remember(item) { mutableStateOf("") }
     AlertDialog(
         onDismissRequest = { c.cancelKeyedPrice() },
@@ -893,7 +727,7 @@ private fun CustomerLookupSection(c: TillController) {
 }
 
 @Composable
-private fun AccountPayDialog(c: TillController, close: () -> Unit) {
+internal fun AccountPayDialog(c: TillController, close: () -> Unit) {
     var splitMode by remember { mutableStateOf(false) }
     var accountAmount by remember(c.total) { mutableStateOf(c.total.plain()) }
     var cashGiven by remember(c.total) { mutableStateOf("0.00") }
@@ -998,7 +832,7 @@ private fun AccountPayDialog(c: TillController, close: () -> Unit) {
 }
 
 @Composable
-private fun KhataRepaymentDialog(c: TillController, close: () -> Unit) {
+internal fun KhataRepaymentDialog(c: TillController, close: () -> Unit) {
     var draftOperationId by remember { mutableStateOf(c.newKhataRepaymentOperationId()) }
     var amount by remember { mutableStateOf("") }
     var reference by remember { mutableStateOf("") }
