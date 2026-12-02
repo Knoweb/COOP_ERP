@@ -82,12 +82,12 @@ class LoyaltyInsuranceClaimRlsIntegrationTest extends PostgresIntegrationTest {
                                                      policy_benefit_amount, incident_date, claimant_relationship, supporting_document_ref)
                                                 values (?, ?, ?, ?, 'DEATH_BENEFIT', 'SUBMITTED', ?, ?, 'SPOUSE', 'DOC-001')
                                                 """,
-                claimId,
-                societyA,
-                loyaltyId,
-                customerId,
-                new BigDecimal("50000.00"),
-                LocalDate.of(2026, 11, 1));
+                        claimId,
+                        societyA,
+                        loyaltyId,
+                        customerId,
+                        new BigDecimal("50000.00"),
+                        LocalDate.of(2026, 11, 1));
 
         // 1. OWN society A can read its claim
         assertThat(countClaimsAs(ownA, claimId)).isEqualTo(1);
