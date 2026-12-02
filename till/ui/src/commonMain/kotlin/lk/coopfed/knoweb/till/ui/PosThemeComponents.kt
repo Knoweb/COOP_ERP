@@ -38,6 +38,8 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -306,7 +308,9 @@ internal fun CoopGradientCtaButton(
         ),
         border = if (enabled) null else BorderStroke(1.dp, LightPosPalette.disabledBorder),
         contentPadding = PaddingValues(0.dp),
-        modifier = modifier.heightIn(min = 50.dp),
+        modifier = modifier
+            .heightIn(min = 50.dp)
+            .let { if (enabled) it.pointerHoverIcon(PointerIcon.Hand) else it },
     ) {
         Box(
             Modifier
@@ -468,5 +472,209 @@ internal fun ArrowStrokeIcon(color: Color) {
             lineTo(w * 0.54f, h * 0.76f)
         }
         drawPath(head, color = color, style = Stroke(width = s, cap = StrokeCap.Round, join = StrokeJoin.Round))
+    }
+}
+
+@Composable
+internal fun CashRegisterStrokeIcon(color: Color) {
+    Canvas(Modifier.size(22.dp)) {
+        val w = size.width
+        val h = size.height
+        val stroke = Stroke(width = w * 0.085f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+        // Top display screen
+        drawRoundRect(
+            color = color,
+            topLeft = Offset(w * 0.24f, h * 0.14f),
+            size = Size(w * 0.52f, h * 0.28f),
+            cornerRadius = CornerRadius(w * 0.07f, w * 0.07f),
+            style = stroke,
+        )
+        // Neck & main till body
+        drawLine(color, Offset(w * 0.50f, h * 0.42f), Offset(w * 0.50f, h * 0.52f), strokeWidth = w * 0.085f, cap = StrokeCap.Round)
+        // Cash drawer base
+        drawRoundRect(
+            color = color,
+            topLeft = Offset(w * 0.12f, h * 0.52f),
+            size = Size(w * 0.76f, h * 0.34f),
+            cornerRadius = CornerRadius(w * 0.08f, w * 0.08f),
+            style = stroke,
+        )
+        // Drawer handle slot
+        drawLine(color, Offset(w * 0.36f, h * 0.69f), Offset(w * 0.64f, h * 0.69f), strokeWidth = w * 0.085f, cap = StrokeCap.Round)
+    }
+}
+
+@Composable
+internal fun UserStrokeIcon(color: Color) {
+    Canvas(Modifier.size(16.dp)) {
+        val w = size.width
+        val h = size.height
+        val stroke = Stroke(width = w * 0.105f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+        drawCircle(color, radius = w * 0.18f, center = Offset(w * 0.50f, h * 0.32f), style = stroke)
+        drawArc(
+            color = color,
+            startAngle = 200f,
+            sweepAngle = 140f,
+            useCenter = false,
+            topLeft = Offset(w * 0.20f, h * 0.56f),
+            size = Size(w * 0.60f, h * 0.48f),
+            style = stroke,
+        )
+    }
+}
+
+@Composable
+internal fun BasketStrokeIcon(color: Color, iconSize: Dp = 20.dp) {
+    Canvas(Modifier.size(iconSize)) {
+        val w = size.width
+        val h = size.height
+        val stroke = Stroke(width = w * 0.085f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+        // Basket trapezoid body
+        val body = Path().apply {
+            moveTo(w * 0.14f, h * 0.40f)
+            lineTo(w * 0.86f, h * 0.40f)
+            lineTo(w * 0.76f, h * 0.84f)
+            lineTo(w * 0.24f, h * 0.84f)
+            close()
+        }
+        drawPath(body, color = color, style = stroke)
+        // Handles
+        drawLine(color, Offset(w * 0.36f, h * 0.18f), Offset(w * 0.24f, h * 0.40f), strokeWidth = w * 0.085f, cap = StrokeCap.Round)
+        drawLine(color, Offset(w * 0.64f, h * 0.18f), Offset(w * 0.76f, h * 0.40f), strokeWidth = w * 0.085f, cap = StrokeCap.Round)
+        // Ribs
+        drawLine(color, Offset(w * 0.40f, h * 0.54f), Offset(w * 0.42f, h * 0.72f), strokeWidth = w * 0.075f, cap = StrokeCap.Round)
+        drawLine(color, Offset(w * 0.60f, h * 0.54f), Offset(w * 0.58f, h * 0.72f), strokeWidth = w * 0.075f, cap = StrokeCap.Round)
+    }
+}
+
+@Composable
+internal fun CashNoteStrokeIcon(color: Color, iconSize: Dp = 18.dp) {
+    Canvas(Modifier.size(iconSize)) {
+        val w = size.width
+        val h = size.height
+        val stroke = Stroke(width = w * 0.095f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+        drawRoundRect(
+            color = color,
+            topLeft = Offset(w * 0.10f, h * 0.24f),
+            size = Size(w * 0.80f, h * 0.52f),
+            cornerRadius = CornerRadius(w * 0.08f, w * 0.08f),
+            style = stroke,
+        )
+        drawCircle(color, radius = w * 0.13f, center = Offset(w * 0.50f, h * 0.50f), style = stroke)
+        drawLine(color, Offset(w * 0.22f, h * 0.50f), Offset(w * 0.24f, h * 0.50f), strokeWidth = w * 0.11f, cap = StrokeCap.Round)
+        drawLine(color, Offset(w * 0.76f, h * 0.50f), Offset(w * 0.78f, h * 0.50f), strokeWidth = w * 0.11f, cap = StrokeCap.Round)
+    }
+}
+
+@Composable
+internal fun CardStrokeIcon(color: Color, iconSize: Dp = 18.dp) {
+    Canvas(Modifier.size(iconSize)) {
+        val w = size.width
+        val h = size.height
+        val stroke = Stroke(width = w * 0.095f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+        drawRoundRect(
+            color = color,
+            topLeft = Offset(w * 0.10f, h * 0.22f),
+            size = Size(w * 0.80f, h * 0.56f),
+            cornerRadius = CornerRadius(w * 0.09f, w * 0.09f),
+            style = stroke,
+        )
+        drawLine(color, Offset(w * 0.12f, h * 0.41f), Offset(w * 0.88f, h * 0.41f), strokeWidth = w * 0.10f)
+        drawLine(color, Offset(w * 0.22f, h * 0.62f), Offset(w * 0.44f, h * 0.62f), strokeWidth = w * 0.095f, cap = StrokeCap.Round)
+    }
+}
+
+@Composable
+internal fun WalletStrokeIcon(color: Color, iconSize: Dp = 18.dp) {
+    Canvas(Modifier.size(iconSize)) {
+        val w = size.width
+        val h = size.height
+        val stroke = Stroke(width = w * 0.095f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+        drawRoundRect(
+            color = color,
+            topLeft = Offset(w * 0.12f, h * 0.24f),
+            size = Size(w * 0.76f, h * 0.54f),
+            cornerRadius = CornerRadius(w * 0.09f, w * 0.09f),
+            style = stroke,
+        )
+        drawRoundRect(
+            color = color,
+            topLeft = Offset(w * 0.58f, h * 0.42f),
+            size = Size(w * 0.30f, h * 0.18f),
+            cornerRadius = CornerRadius(w * 0.05f, w * 0.05f),
+            style = stroke,
+        )
+        drawCircle(color, radius = w * 0.045f, center = Offset(w * 0.68f, h * 0.51f))
+    }
+}
+
+@Composable
+internal fun QrStrokeIcon(color: Color, iconSize: Dp = 18.dp) {
+    Canvas(Modifier.size(iconSize)) {
+        val w = size.width
+        val h = size.height
+        val stroke = Stroke(width = w * 0.095f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+        drawRoundRect(color, Offset(w * 0.14f, h * 0.14f), Size(w * 0.28f, h * 0.28f), CornerRadius(w * 0.04f), style = stroke)
+        drawRoundRect(color, Offset(w * 0.58f, h * 0.14f), Size(w * 0.28f, h * 0.28f), CornerRadius(w * 0.04f), style = stroke)
+        drawRoundRect(color, Offset(w * 0.14f, h * 0.58f), Size(w * 0.28f, h * 0.28f), CornerRadius(w * 0.04f), style = stroke)
+        drawLine(color, Offset(w * 0.58f, h * 0.58f), Offset(w * 0.72f, h * 0.58f), strokeWidth = w * 0.10f, cap = StrokeCap.Round)
+        drawLine(color, Offset(w * 0.84f, h * 0.58f), Offset(w * 0.84f, h * 0.84f), strokeWidth = w * 0.10f, cap = StrokeCap.Round)
+        drawLine(color, Offset(w * 0.58f, h * 0.84f), Offset(w * 0.72f, h * 0.84f), strokeWidth = w * 0.10f, cap = StrokeCap.Round)
+        drawLine(color, Offset(w * 0.58f, h * 0.70f), Offset(w * 0.72f, h * 0.70f), strokeWidth = w * 0.10f, cap = StrokeCap.Round)
+    }
+}
+
+@Composable
+internal fun TrashStrokeIcon(color: Color, iconSize: Dp = 15.dp) {
+    Canvas(Modifier.size(iconSize)) {
+        val w = size.width
+        val h = size.height
+        val stroke = Stroke(width = w * 0.095f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+        drawLine(color, Offset(w * 0.18f, h * 0.26f), Offset(w * 0.82f, h * 0.26f), strokeWidth = w * 0.095f, cap = StrokeCap.Round)
+        drawLine(color, Offset(w * 0.38f, h * 0.16f), Offset(w * 0.62f, h * 0.16f), strokeWidth = w * 0.095f, cap = StrokeCap.Round)
+        drawRoundRect(
+            color = color,
+            topLeft = Offset(w * 0.26f, h * 0.26f),
+            size = Size(w * 0.48f, h * 0.58f),
+            cornerRadius = CornerRadius(w * 0.06f, w * 0.06f),
+            style = stroke,
+        )
+        drawLine(color, Offset(w * 0.42f, h * 0.40f), Offset(w * 0.42f, h * 0.70f), strokeWidth = w * 0.08f, cap = StrokeCap.Round)
+        drawLine(color, Offset(w * 0.58f, h * 0.40f), Offset(w * 0.58f, h * 0.70f), strokeWidth = w * 0.08f, cap = StrokeCap.Round)
+    }
+}
+
+@Composable
+internal fun PrinterStrokeIcon(color: Color, iconSize: Dp = 14.dp) {
+    Canvas(Modifier.size(iconSize)) {
+        val w = size.width
+        val h = size.height
+        val stroke = Stroke(width = w * 0.10f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+        drawRoundRect(color, Offset(w * 0.28f, h * 0.12f), Size(w * 0.44f, h * 0.22f), CornerRadius(w * 0.04f), style = stroke)
+        drawRoundRect(color, Offset(w * 0.12f, h * 0.34f), Size(w * 0.76f, h * 0.36f), CornerRadius(w * 0.08f), style = stroke)
+        drawRoundRect(color, Offset(w * 0.28f, h * 0.56f), Size(w * 0.44f, h * 0.30f), CornerRadius(w * 0.04f), style = stroke)
+    }
+}
+
+@Composable
+internal fun DrawerArrowStrokeIcon(color: Color, down: Boolean, iconSize: Dp = 15.dp) {
+    Canvas(Modifier.size(iconSize)) {
+        val w = size.width
+        val h = size.height
+        val s = w * 0.105f
+        drawLine(color, Offset(w * 0.50f, h * 0.16f), Offset(w * 0.50f, h * 0.66f), strokeWidth = s, cap = StrokeCap.Round)
+        val arrow = Path().apply {
+            if (down) {
+                moveTo(w * 0.32f, h * 0.48f)
+                lineTo(w * 0.50f, h * 0.68f)
+                lineTo(w * 0.68f, h * 0.48f)
+            } else {
+                moveTo(w * 0.32f, h * 0.34f)
+                lineTo(w * 0.50f, h * 0.16f)
+                lineTo(w * 0.68f, h * 0.34f)
+            }
+        }
+        drawPath(arrow, color = color, style = Stroke(width = s, cap = StrokeCap.Round, join = StrokeJoin.Round))
+        drawLine(color, Offset(w * 0.18f, h * 0.84f), Offset(w * 0.82f, h * 0.84f), strokeWidth = s, cap = StrokeCap.Round)
     }
 }

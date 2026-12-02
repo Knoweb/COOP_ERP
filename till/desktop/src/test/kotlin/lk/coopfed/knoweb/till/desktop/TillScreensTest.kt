@@ -103,8 +103,9 @@ class TillScreensTest {
         waitForText("Continue as trial cashier")
         shot("2-sign-in")
         onNode(hasText("Continue as trial cashier")).performClick()
-        waitForText("Open the session")
-        onNode(hasText("Open session")).performClick()
+        waitForText("Open Cash Session")
+        shot("2d-open-session")
+        onNode(hasText("Open Session")).performClick()
         waitForText("Scan or type a barcode or name, then Enter")
 
         val scan = onNode(hasSetTextAction() and hasText("Scan or type a barcode or name, then Enter"))
@@ -140,7 +141,7 @@ class TillScreensTest {
         waitUntil(timeoutMillis = 10_000) { runCatching { home.resolve("print").listDirectoryEntries("*.png").isNotEmpty() }.getOrDefault(false) }
         shot("5-sold")
 
-        onNode(hasText("Close the session  (F10)")).performClick()
+        onNode(hasText("Close the session")).performClick()
         waitForText("Counted cash (LKR)")
         onNode(hasSetTextAction() and hasText("Counted cash (LKR)")).performTextInput("4440")
         onNode(hasText("Close and print the Z-report")).performClick()
