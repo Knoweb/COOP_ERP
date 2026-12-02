@@ -2,6 +2,7 @@ package lk.coopfed.knoweb.till.core.port
 
 import lk.coopfed.knoweb.till.core.model.Anomaly
 import lk.coopfed.knoweb.till.core.model.CashMovementRecord
+import lk.coopfed.knoweb.till.core.model.CustomerPaymentRecord
 import lk.coopfed.knoweb.till.core.model.IssuedReceipt
 import lk.coopfed.knoweb.till.core.model.OutboxEntry
 import lk.coopfed.knoweb.till.core.model.ParkedSaleRecord
@@ -32,6 +33,8 @@ interface TillStore {
     fun appendOutbox(entry: OutboxEntry)
     /** The oldest facts central has not acknowledged, in device sequence order. */
     fun pendingOutbox(limit: Int): List<OutboxEntry>
+    /** All unacknowledged facts of the given [eventTypes], in device sequence order. */
+    fun pendingOutboxOfTypes(eventTypes: Set<String>): List<OutboxEntry>
     /** How many facts central has not acknowledged. */
     fun pendingCount(): Long
     /**
@@ -59,6 +62,13 @@ interface TillStore {
     fun receiptsOfSession(sessionId: String): List<IssuedReceipt>
     /** The highest receipt number issued, or null when none is. */
     fun maxReceiptNumber(): Long?
+
+    /** Atomically persists a customer khata repayment receipt (CPR). */
+    fun saveCustomerPayment(payment: CustomerPaymentRecord)
+    fun customerPayment(documentId: String): CustomerPaymentRecord?
+    fun customerPaymentsOfSession(sessionId: String): List<CustomerPaymentRecord>
+    /** The highest CPR document number issued, or null when none is. */
+    fun maxCustomerPaymentNumber(): Long?
 
     fun saveParkedSale(sale: ParkedSaleRecord)
     fun parkedSale(id: String): ParkedSaleRecord?

@@ -48,6 +48,8 @@ data class TillPolicy(
         const val SUPERVISOR_PERMISSION = "pos.session.manage"
         /** The permission (Cashier, Supervisor) required to open a session and issue sale receipts. */
         const val RECEIPT_ISSUE_PERMISSION = "pos.receipt.issue"
+        /** Permission (Accounts) that can record a customer khata repayment alongside till cashiers. */
+        const val CUSTOMER_PAYMENT_RECORD_PERMISSION = "cus.payment.record"
 
         /** Permissions for offline shop operations (doc 24A §8, doc 25A §8, doc 26 §3.7). */
         const val GRN_CONFIRM_PERMISSION = "shop.grn.confirm"
