@@ -119,5 +119,7 @@
   "release.federation_only": "යෙදුම් නිකුතු කළමනාකරණය කළ හැක්කේ සම්මේලනයට පමණි",
   "release.version_invalid": "නිකුතු අනුවාදය තිත් වලින් වෙන් කළ වලංගු සංඛ්‍යා විය යුතුය",
   "release.platform_invalid": "වේදිකාව වලංගු නොවේ",
-  "device.ring_invalid": "ක්‍රියාත්මක කිරීමේ වළල්ල 0 සහ 3 අතර විය යුතුය"
+  "device.ring_invalid": "ක්‍රියාත්මක කිරීමේ වළල්ල 0 සහ 3 අතර විය යුතුය",
+  "document.bundle.invalid": "නොබැඳි ලේඛන පොදියෙහි අවශ්‍ය ක්ෂේත්‍ර අඩුය හෝ වලංගු නොවේ: {reason}",
+  "document.bundle.scope_invalid": "නොබැඳි ලේඛන පොදියක් සඳහා සක්‍රීය OWN විෂය පථයක් අවශ්‍ය වේ"
 }
