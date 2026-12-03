@@ -1,5 +1,6 @@
 package lk.coopfed.knoweb.till.ui
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -47,9 +48,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -57,14 +64,19 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -89,29 +101,123 @@ internal fun LockScreen(c: TillController) {
     val trial = currentOp?.pinHash == null && c.trialCashierOffered
     var switching by remember { mutableStateOf(false) }
     var chosen by remember { mutableStateOf<Operator?>(null) }
-    var pin by remember { mutableStateOf("") }
+    var pinState by remember { mutableStateOf(TextFieldValue("")) }
+    var showPin by remember { mutableStateOf(false) }
     var touched by remember { mutableStateOf(false) }
     var submitAttempted by remember { mutableStateOf(false) }
     val pinFocus = remember { FocusRequester() }
 
-    LaunchedEffect(switching, chosen?.userId, trial) {
-        if (!trial && (!switching || chosen != null)) {
-            pinFocus.requestFocus()
+    val resetPinForm = {
+        pinState = TextFieldValue("")
+        showPin = false
+        touched = false
+        submitAttempted = false
+    }
+
+    LaunchedEffect(c.screen) {
+        if (c.screen != Screen.LOCKED) {
+            resetPinForm()
+            switching = false
+            chosen = null
         }
+    }
+
+    LaunchedEffect(currentOp?.userId) {
+        resetPinForm()
+    }
+
+    val handlePinValueChange: (TextFieldValue) -> Unit = { next ->
+        val filtered = next.text.filter(Char::isDigit).take(8)
+        val selection = if (filtered == next.text) {
+            TextRange(
+                next.selection.start.coerceIn(0, filtered.length),
+                next.selection.end.coerceIn(0, filtered.length),
+            )
+        } else {
+            // Keep cursor aligned after stripping non-digits or enforcing max PIN length.
+            val digitsBeforeCursor = next.text
+                .take(next.selection.start.coerceIn(0, next.text.length))
+                .count(Char::isDigit)
+                .coerceIn(0, filtered.length)
+            TextRange(digitsBeforeCursor)
+        }
+        val textChanged = filtered != pinState.text
+        pinState = next.copy(
+            text = filtered,
+            selection = selection,
+            composition = null,
+        )
+        if (textChanged || next.text.isNotEmpty()) {
+            touched = true
+        }
+    }
+
+    val handleKeypadDigit: (Char) -> Unit = { digit ->
+        val current = pinState.text
+        if (current.length < 8) {
+            val updated = current + digit
+            pinState = TextFieldValue(
+                text = updated,
+                selection = TextRange(updated.length),
+            )
+            touched = true
+        } else if (pinState.selection.end != current.length || !pinState.selection.collapsed) {
+            pinState = pinState.copy(selection = TextRange(current.length))
+        }
+        pinFocus.requestFocus()
+    }
+
+    val handleKeypadBackspace: () -> Unit = {
+        val current = pinState.text
+        val updated = if (current.isNotEmpty()) current.dropLast(1) else ""
+        pinState = TextFieldValue(
+            text = updated,
+            selection = TextRange(updated.length),
+        )
+        touched = true
+        pinFocus.requestFocus()
+    }
+
+    val handleKeypadClear: () -> Unit = {
+        pinState = TextFieldValue(text = "", selection = TextRange(0))
+        touched = true
+        pinFocus.requestFocus()
+    }
+
+    val handleToggleShowPin: () -> Unit = {
+        showPin = !showPin
+        pinFocus.requestFocus()
     }
 
     val attemptCurrentUnlock = {
         submitAttempted = true
-        if (!c.busy && (trial || pin.length >= 4)) {
-            c.unlock(pin)
+        if (!c.busy && (trial || pinState.text.length >= 4)) {
+            c.unlock(pinState.text)
         }
     }
 
     val attemptSwitchUnlock: (Operator) -> Unit = { op ->
         submitAttempted = true
-        if (!c.busy && pin.length >= 4) {
-            c.unlockWithOperator(op, pin)
+        if (!c.busy && pinState.text.length >= 4) {
+            c.unlockWithOperator(op, pinState.text)
         }
+    }
+
+    val handleStartSwitching = {
+        switching = true
+        chosen = c.operators.firstOrNull { it.userId != currentOp?.userId } ?: c.operators.firstOrNull()
+        resetPinForm()
+    }
+
+    val handleBackToCurrent = {
+        switching = false
+        chosen = null
+        resetPinForm()
+    }
+
+    val handleChooseColleague: (Operator) -> Unit = { op ->
+        chosen = op
+        resetPinForm()
     }
 
     Box(
@@ -164,37 +270,22 @@ internal fun LockScreen(c: TillController) {
                             trial = trial,
                             switching = switching,
                             chosen = chosen,
-                            pin = pin,
+                            pinState = pinState,
+                            showPin = showPin,
                             touched = touched,
                             submitAttempted = submitAttempted,
                             pinFocus = pinFocus,
                             uiFont = uiFont,
-                            onPinChange = { next ->
-                                pin = next.filter(Char::isDigit).take(8)
-                                touched = true
-                            },
+                            onPinChange = handlePinValueChange,
+                            onKeypadDigit = handleKeypadDigit,
+                            onKeypadBackspace = handleKeypadBackspace,
+                            onKeypadClear = handleKeypadClear,
+                            onToggleShowPin = handleToggleShowPin,
                             onUnlockCurrent = attemptCurrentUnlock,
                             onUnlockChosen = attemptSwitchUnlock,
-                            onStartSwitching = {
-                                switching = true
-                                chosen = c.operators.firstOrNull { it.userId != currentOp?.userId } ?: c.operators.firstOrNull()
-                                pin = ""
-                                touched = false
-                                submitAttempted = false
-                            },
-                            onBackToCurrent = {
-                                switching = false
-                                chosen = null
-                                pin = ""
-                                touched = false
-                                submitAttempted = false
-                            },
-                            onChooseColleague = { op ->
-                                chosen = op
-                                pin = ""
-                                touched = false
-                                submitAttempted = false
-                            },
+                            onStartSwitching = handleStartSwitching,
+                            onBackToCurrent = handleBackToCurrent,
+                            onChooseColleague = handleChooseColleague,
                             modifier = Modifier.weight(0.58f).fillMaxHeight(),
                         )
                     }
@@ -214,37 +305,22 @@ internal fun LockScreen(c: TillController) {
                             trial = trial,
                             switching = switching,
                             chosen = chosen,
-                            pin = pin,
+                            pinState = pinState,
+                            showPin = showPin,
                             touched = touched,
                             submitAttempted = submitAttempted,
                             pinFocus = pinFocus,
                             uiFont = uiFont,
-                            onPinChange = { next ->
-                                pin = next.filter(Char::isDigit).take(8)
-                                touched = true
-                            },
+                            onPinChange = handlePinValueChange,
+                            onKeypadDigit = handleKeypadDigit,
+                            onKeypadBackspace = handleKeypadBackspace,
+                            onKeypadClear = handleKeypadClear,
+                            onToggleShowPin = handleToggleShowPin,
                             onUnlockCurrent = attemptCurrentUnlock,
                             onUnlockChosen = attemptSwitchUnlock,
-                            onStartSwitching = {
-                                switching = true
-                                chosen = c.operators.firstOrNull { it.userId != currentOp?.userId } ?: c.operators.firstOrNull()
-                                pin = ""
-                                touched = false
-                                submitAttempted = false
-                            },
-                            onBackToCurrent = {
-                                switching = false
-                                chosen = null
-                                pin = ""
-                                touched = false
-                                submitAttempted = false
-                            },
-                            onChooseColleague = { op ->
-                                chosen = op
-                                pin = ""
-                                touched = false
-                                submitAttempted = false
-                            },
+                            onStartSwitching = handleStartSwitching,
+                            onBackToCurrent = handleBackToCurrent,
+                            onChooseColleague = handleChooseColleague,
                             modifier = Modifier.fillMaxWidth(),
                         )
                     }
@@ -496,12 +572,17 @@ private fun UnlockFormPanel(
     trial: Boolean,
     switching: Boolean,
     chosen: Operator?,
-    pin: String,
+    pinState: TextFieldValue,
+    showPin: Boolean,
     touched: Boolean,
     submitAttempted: Boolean,
     pinFocus: FocusRequester,
     uiFont: FontFamily,
-    onPinChange: (String) -> Unit,
+    onPinChange: (TextFieldValue) -> Unit,
+    onKeypadDigit: (Char) -> Unit,
+    onKeypadBackspace: () -> Unit,
+    onKeypadClear: () -> Unit,
+    onToggleShowPin: () -> Unit,
     onUnlockCurrent: () -> Unit,
     onUnlockChosen: (Operator) -> Unit,
     onStartSwitching: () -> Unit,
@@ -509,6 +590,7 @@ private fun UnlockFormPanel(
     onChooseColleague: (Operator) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val pin = pinState.text
     val activeTarget = if (switching) chosen else currentOp
     val targetLabel = activeTarget?.displayName ?: "operator"
     val showValidationError = (touched || submitAttempted) && pin.length < 4
@@ -594,8 +676,10 @@ private fun UnlockFormPanel(
         if (!switching) {
             if (!trial) {
                 MaskedPinField(
-                    pin = pin,
+                    pinState = pinState,
                     onPinChange = onPinChange,
+                    showPin = showPin,
+                    onToggleShowPin = onToggleShowPin,
                     label = "PIN for $targetLabel",
                     errorText = validationText,
                     enabled = !controller.busy,
@@ -607,18 +691,9 @@ private fun UnlockFormPanel(
                 LockPinKeypad(
                     uiFont = uiFont,
                     enabled = !controller.busy,
-                    onDigit = { digit ->
-                        if (pin.length < 8) onPinChange(pin + digit)
-                        pinFocus.requestFocus()
-                    },
-                    onBackspace = {
-                        if (pin.isNotEmpty()) onPinChange(pin.dropLast(1))
-                        pinFocus.requestFocus()
-                    },
-                    onClear = {
-                        onPinChange("")
-                        pinFocus.requestFocus()
-                    },
+                    onDigit = onKeypadDigit,
+                    onBackspace = onKeypadBackspace,
+                    onClear = onKeypadClear,
                 )
             }
 
@@ -738,8 +813,10 @@ private fun UnlockFormPanel(
 
             chosen?.let { op ->
                 MaskedPinField(
-                    pin = pin,
+                    pinState = pinState,
                     onPinChange = onPinChange,
+                    showPin = showPin,
+                    onToggleShowPin = onToggleShowPin,
                     label = "PIN for ${op.displayName}",
                     errorText = validationText,
                     enabled = !controller.busy,
@@ -798,8 +875,10 @@ private fun UnlockFormPanel(
 
 @Composable
 private fun MaskedPinField(
-    pin: String,
-    onPinChange: (String) -> Unit,
+    pinState: TextFieldValue,
+    onPinChange: (TextFieldValue) -> Unit,
+    showPin: Boolean,
+    onToggleShowPin: () -> Unit,
     label: String,
     errorText: String?,
     enabled: Boolean,
@@ -808,9 +887,20 @@ private fun MaskedPinField(
     onSubmit: () -> Unit,
 ) {
     val hasError = errorText != null
+    val toggleLabel = if (showPin) "Hide PIN" else "Show PIN"
+    val toggleInteraction = remember { MutableInteractionSource() }
+    val toggleHovered by toggleInteraction.collectIsHoveredAsState()
+
+    // Request focus from inside MaskedPinField so BoxWithConstraints subcomposition has already attached the field.
+    LaunchedEffect(label, enabled) {
+        if (enabled) {
+            focusRequester.requestFocus()
+        }
+    }
+
     Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
         OutlinedTextField(
-            value = pin,
+            value = pinState,
             onValueChange = onPinChange,
             label = {
                 Text(
@@ -825,10 +915,54 @@ private fun MaskedPinField(
             leadingIcon = {
                 LockStrokeIcon(if (hasError) LightPosPalette.alertText else LightPosPalette.primary)
             },
+            trailingIcon = {
+                Surface(
+                    color = when {
+                        !enabled -> Color.Transparent
+                        showPin || toggleHovered -> LightPosPalette.pillBlushBg
+                        else -> Color.Transparent
+                    },
+                    shape = RoundedCornerShape(8.dp),
+                    border = if (enabled && (showPin || toggleHovered)) {
+                        BorderStroke(1.dp, LightPosPalette.pillBlushBorder)
+                    } else {
+                        null
+                    },
+                    modifier = Modifier
+                        .padding(end = 6.dp)
+                        .size(34.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        // Prevent pointer clicks on the visibility toggle from stealing field focus or resetting selection.
+                        .focusProperties { canFocus = false }
+                        .hoverable(toggleInteraction)
+                        .clickable(
+                            enabled = enabled,
+                            onClickLabel = toggleLabel,
+                            onClick = onToggleShowPin,
+                        )
+                        .let { if (enabled) it.pointerHoverIcon(PointerIcon.Hand) else it }
+                        .semantics {
+                            contentDescription = toggleLabel
+                            role = Role.Button
+                        },
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        PinVisibilityStrokeIcon(
+                            revealed = showPin,
+                            color = when {
+                                !enabled -> LightPosPalette.disabledText
+                                hasError -> LightPosPalette.alertText
+                                showPin || toggleHovered -> LightPosPalette.primary
+                                else -> LightPosPalette.textMuted
+                            },
+                        )
+                    }
+                }
+            },
             singleLine = true,
             enabled = enabled,
             isError = hasError,
-            visualTransformation = PasswordVisualTransformation(),
+            visualTransformation = if (showPin) VisualTransformation.None else PasswordVisualTransformation(),
             textStyle = TextStyle(
                 fontFamily = FontFamily.Monospace,
                 fontSize = 17.sp,
@@ -922,6 +1056,8 @@ private fun LockPinKeypad(
                             .weight(1f)
                             .height(38.dp)
                             .clip(RoundedCornerShape(9.dp))
+                            // Prevent keypad button clicks from stealing focus and resetting text cursor selection.
+                            .focusProperties { canFocus = false }
                             .hoverable(interaction)
                             .clickable(enabled = enabled) {
                                 when (key) {
@@ -951,6 +1087,40 @@ private fun LockPinKeypad(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun PinVisibilityStrokeIcon(
+    revealed: Boolean,
+    color: Color,
+) {
+    Canvas(Modifier.size(18.dp)) {
+        val w = size.width
+        val h = size.height
+        val stroke = Stroke(width = w * 0.095f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+        val eyePath = Path().apply {
+            moveTo(w * 0.11f, h * 0.50f)
+            cubicTo(w * 0.28f, h * 0.22f, w * 0.72f, h * 0.22f, w * 0.89f, h * 0.50f)
+            cubicTo(w * 0.72f, h * 0.78f, w * 0.28f, h * 0.78f, w * 0.11f, h * 0.50f)
+            close()
+        }
+        drawPath(eyePath, color = color, style = stroke)
+        drawCircle(
+            color = color,
+            radius = w * 0.13f,
+            center = Offset(w * 0.50f, h * 0.50f),
+            style = stroke,
+        )
+        if (revealed) {
+            drawLine(
+                color = color,
+                start = Offset(w * 0.18f, h * 0.82f),
+                end = Offset(w * 0.82f, h * 0.18f),
+                strokeWidth = w * 0.095f,
+                cap = StrokeCap.Round,
+            )
         }
     }
 }

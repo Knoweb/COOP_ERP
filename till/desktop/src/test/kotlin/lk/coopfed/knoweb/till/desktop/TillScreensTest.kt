@@ -5,6 +5,7 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsNodeInteractionsProvider
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isRoot
@@ -142,9 +143,10 @@ class TillScreensTest {
         shot("5-sold")
 
         onNode(hasText("Close the session")).performClick()
-        waitForText("Counted cash (LKR)")
-        onNode(hasSetTextAction() and hasText("Counted cash (LKR)")).performTextInput("4440")
-        onNode(hasText("Close and print the Z-report")).performClick()
+        waitForText("Counted Cash (LKR)")
+        onNode(hasSetTextAction() and hasContentDescription("Counted Cash (LKR)")).performTextInput("4440")
+        shot("5b-close-session")
+        onNode(hasText("Close & Print Z-Report")).performClick()
         waitForText("Z-report", substring = true)
         shot("6-z-report")
 

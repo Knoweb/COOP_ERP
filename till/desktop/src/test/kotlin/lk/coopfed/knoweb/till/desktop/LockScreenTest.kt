@@ -2,8 +2,11 @@ package lk.coopfed.knoweb.till.desktop
 
 import androidx.compose.ui.graphics.toAwtImage
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasClickAction
@@ -15,10 +18,13 @@ import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextInputSelection
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.runDesktopComposeUiTest
 import androidx.compose.ui.test.v2.runComposeUiTest
+import androidx.compose.ui.text.TextRange
+import kotlin.test.assertTrue
 import java.io.File
 import java.nio.file.Files
 import java.security.KeyPairGenerator
@@ -229,6 +235,181 @@ class LockScreenTest {
     }
 
     @Test
+    fun keypadAppendsDigitsAtEndWithBackspaceClearAndKeyboardInput() = runComposeUiTest {
+        val controller = newController()
+        setContent {
+            TillApp(
+                controller,
+                EnrolDefaults(deviceId = LockTestCentral.DEVICE, code = "LOCK-KEYPAD"),
+            )
+        }
+        signInOpenSessionAddItemAndLock()
+
+        val pinField = onNode(hasSetTextAction() and hasContentDescription("PIN for Nimali Jayawardena"))
+        fun currentPinText(): String =
+            pinField.fetchSemanticsNode().config.getOrNull(SemanticsProperties.EditableText)?.text.orEmpty()
+
+        fun currentPinSelection(): TextRange? =
+            pinField.fetchSemanticsNode().config.getOrNull(SemanticsProperties.TextSelectionRange)
+
+        pinField.assertIsFocused()
+
+        // 1. Keypad enters digits 2, 4, 6, 8 in order and moves cursor to end after each press
+        listOf("2", "4", "6", "8").forEachIndexed { idx, digit ->
+            onNode(hasContentDescription("Digit $digit")).performClick()
+            assertEquals("•".repeat(idx + 1), currentPinText())
+            assertEquals(TextRange(idx + 1), currentPinSelection())
+            pinField.assertIsFocused()
+        }
+
+        // 2. Bug 02 regression: even if cursor moves to index 0, clicking keypad Digit 7 appends at end
+        pinField.performTextInputSelection(TextRange(0))
+        assertEquals(TextRange(0), currentPinSelection())
+        onNode(hasContentDescription("Digit 7")).performClick()
+        assertEquals("•••••", currentPinText())
+        assertEquals(TextRange(5), currentPinSelection())
+        pinField.assertIsFocused()
+
+        // 3. Physical keyboard typing continues at end after keypad interaction
+        pinField.performTextInput("9")
+        assertEquals("••••••", currentPinText())
+        assertEquals(TextRange(6), currentPinSelection())
+
+        // 4. Max length (8) and non-digit filtering remain enforced
+        pinField.performTextInput("ab135")
+        assertEquals("••••••••", currentPinText())
+        assertEquals(TextRange(8), currentPinSelection())
+
+        // 5. Backspace removes the last digit and keeps cursor at end
+        onNode(hasContentDescription("Backspace PIN")).performClick()
+        onNode(hasContentDescription("Backspace PIN")).performClick()
+        onNode(hasContentDescription("Backspace PIN")).performClick()
+        assertEquals("•••••", currentPinText())
+        assertEquals(TextRange(5), currentPinSelection())
+        pinField.assertIsFocused()
+
+        // Reveal briefly to confirm exact digit order "24687" after cursor-at-start append + keyboard + backspace
+        onNode(hasContentDescription("Show PIN") and hasClickAction()).performClick()
+        assertEquals("24687", currentPinText())
+        assertEquals(TextRange(5), currentPinSelection())
+
+        // 6. Clear (C) resets PIN and triggers required-PIN validation
+        onNode(hasContentDescription("Clear PIN")).performClick()
+        assertEquals("", currentPinText())
+        assertEquals(TextRange(0), currentPinSelection())
+        onNode(hasText("PIN is required")).assertExists()
+        onNode(hasText("Unlock") and hasClickAction()).assertIsNotEnabled()
+
+        // 7. Min length (<4) validation + wrong synthetic PIN Enter submission shows error banner
+        onNode(hasContentDescription("Digit 2")).performClick()
+        onNode(hasContentDescription("Digit 4")).performClick()
+        onNode(hasText("Enter at least 4 digits (2/4)")).assertExists()
+        onNode(hasContentDescription("Digit 6")).performClick()
+        onNode(hasContentDescription("Digit 8")).performClick()
+        onNode(hasText("Unlock") and hasClickAction()).assertIsEnabled()
+        pinField.performKeyInput { pressKey(Key.Enter) }
+        waitUntil(timeoutMillis = 10_000) {
+            onAllNodes(hasText("Wrong PIN")).fetchSemanticsNodes().isNotEmpty()
+        }
+        assertEquals(Screen.LOCKED, controller.screen)
+    }
+
+    @Test
+    fun pinVisibilityTogglePreservesPinCursorFocusAndResetsOnSwitchAndUnlock() = runComposeUiTest {
+        val clock = MutableTestClock()
+        val controller = newController(clock)
+        setContent {
+            TillApp(
+                controller,
+                EnrolDefaults(deviceId = LockTestCentral.DEVICE, code = "LOCK-VIS"),
+            )
+        }
+        signInOpenSessionAddItemAndLock()
+
+        val pinField = onNode(hasSetTextAction() and hasContentDescription("PIN for Nimali Jayawardena"))
+        fun currentPinText(): String =
+            pinField.fetchSemanticsNode().config.getOrNull(SemanticsProperties.EditableText)?.text.orEmpty()
+
+        fun currentPinSelection(): TextRange? =
+            pinField.fetchSemanticsNode().config.getOrNull(SemanticsProperties.TextSelectionRange)
+
+        fun isPinMasked(): Boolean =
+            SemanticsProperties.Password in pinField.fetchSemanticsNode().config
+
+        // 1. Default state: hidden
+        onNode(hasContentDescription("Show PIN") and hasClickAction()).assertExists()
+        assertEquals(0, onAllNodes(hasContentDescription("Hide PIN")).fetchSemanticsNodes().size)
+        assertTrue(isPinMasked(), "PIN field must be masked by default")
+        pinField.assertIsFocused()
+
+        // 2. Toggle Show/Hide preserves synthetic PIN "24687", cursor position (2), and focus
+        listOf("2", "4", "6", "8", "7").forEach { d ->
+            onNode(hasContentDescription("Digit $d")).performClick()
+        }
+        assertEquals("•••••", currentPinText())
+        pinField.performTextInputSelection(TextRange(2))
+
+        onNode(hasContentDescription("Show PIN") and hasClickAction()).performClick()
+        onNode(hasContentDescription("Hide PIN") and hasClickAction()).assertExists()
+        assertEquals("24687", currentPinText())
+        assertEquals(TextRange(2), currentPinSelection())
+        pinField.assertIsFocused()
+
+        onNode(hasContentDescription("Hide PIN") and hasClickAction()).performClick()
+        onNode(hasContentDescription("Show PIN") and hasClickAction()).assertExists()
+        assertTrue(isPinMasked())
+        assertEquals("•••••", currentPinText())
+        assertEquals(TextRange(2), currentPinSelection())
+        pinField.assertIsFocused()
+
+        // 3. Switching operators resets visibility to hidden and isolates PIN state
+        onNode(hasContentDescription("Show PIN") and hasClickAction()).performClick()
+        onNode(hasContentDescription("Hide PIN") and hasClickAction()).assertExists()
+        onNode(hasText("Switch operator") and hasClickAction()).performClick()
+        waitUntil(timeoutMillis = 5_000) {
+            onAllNodes(hasText("Kamal Perera")).fetchSemanticsNodes().isNotEmpty()
+        }
+        onNode(hasText("Kamal Perera") and hasClickAction()).performClick()
+        val switchPinField = onNode(hasSetTextAction() and hasContentDescription("PIN for Kamal Perera"))
+        onNode(hasContentDescription("Show PIN") and hasClickAction()).assertExists()
+        assertEquals(0, onAllNodes(hasContentDescription("Hide PIN")).fetchSemanticsNodes().size)
+        assertEquals(
+            "",
+            switchPinField.fetchSemanticsNode().config.getOrNull(SemanticsProperties.EditableText)?.text.orEmpty(),
+        )
+
+        // Back resets visibility to hidden and clears switch PIN
+        onNode(hasContentDescription("Show PIN") and hasClickAction()).performClick()
+        onNode(hasContentDescription("Hide PIN") and hasClickAction()).assertExists()
+        onNode(hasText("Back") and hasClickAction()).performClick()
+        waitUntil(timeoutMillis = 5_000) {
+            onAllNodes(hasContentDescription("PIN for Nimali Jayawardena")).fetchSemanticsNodes().isNotEmpty()
+        }
+        onNode(hasContentDescription("Show PIN") and hasClickAction()).assertExists()
+        assertEquals("", currentPinText())
+
+        // 4. Reveal before successful unlock, then re-lock -> visibility resets to hidden
+        onNode(hasContentDescription("Show PIN") and hasClickAction()).performClick()
+        onNode(hasContentDescription("Hide PIN") and hasClickAction()).assertExists()
+        pinField.performTextReplacement("1234")
+        pinField.performKeyInput { pressKey(Key.Enter) }
+        waitUntil(timeoutMillis = 10_000) {
+            controller.screen == Screen.SELL
+        }
+        waitForIdle()
+        runOnIdle {
+            clock.advanceUptime(6 * 60_000L)
+            controller.checkIdle()
+        }
+        waitUntil(timeoutMillis = 5_000) {
+            controller.screen == Screen.LOCKED &&
+                onAllNodes(hasContentDescription("Show PIN") and hasClickAction()).fetchSemanticsNodes().isNotEmpty()
+        }
+        onNode(hasContentDescription("Show PIN") and hasClickAction()).assertExists()
+        assertEquals(0, onAllNodes(hasContentDescription("Hide PIN")).fetchSemanticsNodes().size)
+    }
+
+    @Test
     fun capturesLockScreenScreenshotsAtStandardDesktopResolutions() {
         val resolutions = listOf(1280 to 720, 1366 to 768, 1536 to 864, 1920 to 1080)
         resolutions.forEach { (w, h) ->
@@ -250,6 +431,18 @@ class LockScreenTest {
                 )
 
                 if (w == 1280) {
+                    // Capture synthetic revealed-PIN state showing Show/Hide toggle and keypad ordering
+                    listOf("2", "4", "6", "8", "7").forEach { d ->
+                        onNode(hasContentDescription("Digit $d")).performClick()
+                    }
+                    onNode(hasContentDescription("Show PIN") and hasClickAction()).performClick()
+                    onNode(hasContentDescription("Hide PIN") and hasClickAction()).assertExists()
+                    ImageIO.write(
+                        onAllNodes(isRoot()).onFirst().captureToImage().toAwtImage(),
+                        "png",
+                        File(shots, "lock-pin-visible-1280x720.png"),
+                    )
+
                     onNode(hasText("Switch operator") and hasClickAction()).performClick()
                     waitUntil(timeoutMillis = 5_000) {
                         onAllNodes(hasText("SELECT OPERATOR")).fetchSemanticsNodes().isNotEmpty()

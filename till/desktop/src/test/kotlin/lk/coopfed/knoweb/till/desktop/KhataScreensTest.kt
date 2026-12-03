@@ -211,11 +211,11 @@ class KhataScreensTest {
         val (controller, store, _) = setupSignedInController()
         setContent { TillTheme { TillApp(controller) } }
 
-        waitUntil(timeoutMillis = 5_000) { controller.screen == lk.coopfed.knoweb.till.ui.Screen.SIGN_IN }
+        waitUntil(timeoutMillis = 10_000) { controller.screen == lk.coopfed.knoweb.till.ui.Screen.SIGN_IN && !controller.busy }
         controller.signIn(controller.operators.single(), "1234")
-        waitUntil(timeoutMillis = 5_000) { controller.screen == lk.coopfed.knoweb.till.ui.Screen.OPEN_SESSION }
+        waitUntil(timeoutMillis = 15_000) { controller.screen == lk.coopfed.knoweb.till.ui.Screen.OPEN_SESSION && !controller.busy }
         controller.openSession("2000.00")
-        waitUntil(timeoutMillis = 5_000) { controller.screen == lk.coopfed.knoweb.till.ui.Screen.SELL }
+        waitUntil(timeoutMillis = 10_000) { controller.screen == lk.coopfed.knoweb.till.ui.Screen.SELL && !controller.busy }
 
         // Add rice to basket and open Account / Khata dialog
         controller.scan("4790000000013")
@@ -238,7 +238,7 @@ class KhataScreensTest {
         // Now record a cash khata repayment via Khata Repayment (F9)
         onNodeWithText("Khata Repayment (F9)").performClick()
         waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("Record Payment & Print").fetchSemanticsNodes().isNotEmpty() }
-        onNodeWithText("Cash repayment amount (LKR)").performTextReplacement("500.00")
+        onNodeWithText("Amount (LKR)").performTextReplacement("500.00")
         onNodeWithText("Record Payment & Print").assertIsEnabled()
         onNodeWithText("Record Payment & Print").performClick()
 
