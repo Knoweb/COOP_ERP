@@ -182,4 +182,21 @@ audit_event_types:
     severity: INFO
     offline_capturable: false
     description_en: Device rollout ring assigned
+  # K-08-F4: till-origin document bundle ingestion into kernel.document*.
+  - code: DOCUMENT_BUNDLE_INGESTED
+    severity: INFO
+    offline_capturable: false
+    description_en: Offline document bundle ingested into the central document base
+  - code: DOCUMENT_BUNDLE_FLAGGED
+    severity: REVIEW
+    offline_capturable: false
+    description_en: Offline document bundle ingested with an anomaly requiring review
+  - code: DOCUMENT_NUMBER_DUPLICATED
+    severity: ALERT
+    offline_capturable: false
+    description_en: Two offline documents claimed the same number in a series
+  - code: DOCUMENT_REPLAY_DIFFERS
+    severity: ALERT
+    offline_capturable: false
+    description_en: Replayed offline document carried a different content hash than the stored copy
 

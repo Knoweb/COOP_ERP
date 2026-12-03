@@ -37,6 +37,7 @@ _Others_
 * `l.c.k.k.api.AppVersionFloor` (via `l.c.k.k.internal.sync.AppVersionFloors`)
 * `l.c.k.k.api.ChangeLog` (via `l.c.k.k.internal.sync.JdbcChangeLog`)
 * `l.c.k.k.api.SyncStatus` (via `l.c.k.k.internal.sync.JdbcSyncStatus`)
+* `l.c.k.k.api.DocumentBundleHandler` (via `l.c.k.k.internal.sync.KernelDocumentBundleHandler`)
 |Events listened to
 |* `org.springframework.boot.context.event.ApplicationReadyEvent` 
 |===
