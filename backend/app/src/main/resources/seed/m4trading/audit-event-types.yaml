@@ -100,6 +100,16 @@ audit_event_types:
     offline_capturable: true
     description_en: Goods received note confirmed, ownership transferred
 
+  - code: GRN_OFFLINE_FLAGGED
+    severity: REVIEW
+    offline_capturable: true
+    description_en: Offline goods received note applied with flagged anomalies for supervisory review
+
+  - code: GRN_E09_DIRECT_DROP_DEFERRED
+    severity: REVIEW
+    offline_capturable: true
+    description_en: Offline direct-drop goods received note recorded without snapshot drop; reconciliation deferred pending E-09
+
   - code: GRN_CLOSED
     severity: INFO
     offline_capturable: false
