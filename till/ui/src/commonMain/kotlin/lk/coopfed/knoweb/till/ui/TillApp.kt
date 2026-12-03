@@ -101,7 +101,13 @@ fun TillApp(controller: TillController, defaults: EnrolDefaults = EnrolDefaults(
                 controller.screen == Screen.SELL ||
                 controller.screen == Screen.LOCKED ||
                 controller.screen == Screen.CLOSE_SESSION ||
-                controller.screen == Screen.Z_REPORT
+                controller.screen == Screen.Z_REPORT ||
+                controller.screen == Screen.SHOP_MGMT_HOME ||
+                controller.screen == Screen.SHOP_COUNT ||
+                controller.screen == Screen.SHOP_WRITEOFF ||
+                controller.screen == Screen.SHOP_REPACK ||
+                controller.screen == Screen.SHOP_TRANSFER ||
+                controller.screen == Screen.SHOP_GRN
             ) {
                 Column(Modifier.fillMaxSize()) {
                     TopBar(controller)
@@ -113,6 +119,12 @@ fun TillApp(controller: TillController, defaults: EnrolDefaults = EnrolDefaults(
                         Screen.LOCKED -> LockScreen(controller)
                         Screen.CLOSE_SESSION -> CloseSessionScreen(controller)
                         Screen.Z_REPORT -> ZReportScreen(controller)
+                        Screen.SHOP_MGMT_HOME -> ShopMgmtHomeScreen(controller)
+                        Screen.SHOP_COUNT -> ShopCountScreen(controller)
+                        Screen.SHOP_WRITEOFF -> ShopWriteOffScreen(controller)
+                        Screen.SHOP_REPACK -> ShopRepackScreen(controller)
+                        Screen.SHOP_TRANSFER -> ShopTransferScreen(controller)
+                        Screen.SHOP_GRN -> ShopGrnScreen(controller)
                         else -> Unit
                     }
                 }
@@ -130,12 +142,7 @@ fun TillApp(controller: TillController, defaults: EnrolDefaults = EnrolDefaults(
                             Screen.CLOSE_SESSION -> CloseSessionScreen(controller)
                             Screen.Z_REPORT -> ZReportScreen(controller)
                             Screen.LOCKED -> LockScreen(controller)
-                            Screen.SHOP_MGMT_HOME -> ShopMgmtHomeScreen(controller)
-                            Screen.SHOP_GRN -> ShopGrnScreen(controller)
-                            Screen.SHOP_COUNT -> ShopCountScreen(controller)
-                            Screen.SHOP_WRITEOFF -> ShopWriteOffScreen(controller)
-                            Screen.SHOP_REPACK -> ShopRepackScreen(controller)
-                            Screen.SHOP_TRANSFER -> ShopTransferScreen(controller)
+                            Screen.SHOP_MGMT_HOME, Screen.SHOP_GRN, Screen.SHOP_COUNT, Screen.SHOP_WRITEOFF, Screen.SHOP_REPACK, Screen.SHOP_TRANSFER -> Unit
                         }
                     }
                 }
