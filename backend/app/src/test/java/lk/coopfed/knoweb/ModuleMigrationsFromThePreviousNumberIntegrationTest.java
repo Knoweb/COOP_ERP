@@ -259,7 +259,14 @@ class ModuleMigrationsFromThePreviousNumberIntegrationTest extends PostgresInteg
         // PRC-10: m4trading V0014 (order adjustments).
         // CAT-12: m4trading V0015 (inter-entity receivable opening balances).
         // ORD-10: m4trading V0016 (discrepancy photos).
-        assertThat(after).containsEntry("m4trading", 16);
+        // M4-12: m4trading V0017 (offline direct-drop metadata and source check).
+        assertThat(after).containsEntry("m4trading", 17);
+        assertThat(admin.queryForObject(
+                        "select count(*) from information_schema.columns"
+                                + " where table_schema = 'trading' and table_name = 'doc_grn'"
+                                + " and column_name in ('delivery_note_no', 'supplier_ref', 'offline_flags')",
+                        Integer.class))
+                .isEqualTo(3);
         assertThat(admin.queryForObject(
                         "select with_check from pg_policies where schemaname = 'trading'"
                                 + " and tablename = 'doc_grn_line' and policyname = 'document_write'",
