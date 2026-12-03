@@ -1,6 +1,7 @@
 package lk.coopfed.knoweb.till.core
 
 import kotlin.math.abs
+import kotlin.concurrent.Volatile
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Instant
@@ -155,6 +156,7 @@ class TillService(
         private set
     var operator: Operator? = null
         private set
+    @Volatile
     var isLocked: Boolean = false
         private set
     var currentMode: String = MODE_SALES
