@@ -99,7 +99,9 @@ fun TillApp(controller: TillController, defaults: EnrolDefaults = EnrolDefaults(
             } else if (
                 controller.screen == Screen.OPEN_SESSION ||
                 controller.screen == Screen.SELL ||
-                controller.screen == Screen.LOCKED
+                controller.screen == Screen.LOCKED ||
+                controller.screen == Screen.CLOSE_SESSION ||
+                controller.screen == Screen.Z_REPORT
             ) {
                 Column(Modifier.fillMaxSize()) {
                     TopBar(controller)
@@ -109,6 +111,8 @@ fun TillApp(controller: TillController, defaults: EnrolDefaults = EnrolDefaults(
                         Screen.OPEN_SESSION -> OpenSessionScreen(controller)
                         Screen.SELL -> SellScreen(controller)
                         Screen.LOCKED -> LockScreen(controller)
+                        Screen.CLOSE_SESSION -> CloseSessionScreen(controller)
+                        Screen.Z_REPORT -> ZReportScreen(controller)
                         else -> Unit
                     }
                 }
@@ -516,50 +520,11 @@ internal fun ParkedSalesDialog(c: TillController, close: () -> Unit) {
 
 @Composable
 internal fun CashMovementDialog(c: TillController, mode: String, close: () -> Unit) {
-    var amount by remember { mutableStateOf("") }
-    var reason by remember { mutableStateOf("") }
-    val focus = remember { FocusRequester() }
-    val isDrop = mode == "DROP"
-    val title = if (isDrop) "Cash Drop (Safe)" else "Cash Pay-out"
-    LaunchedEffect(Unit) { focus.requestFocus() }
-    AlertDialog(
-        onDismissRequest = close,
-        title = { Text(title) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    if (isDrop) "Record cash dropped from drawer into safe. Drawer will open and slip will print."
-                    else "Record pay-out from drawer. Drawer will open and slip will print.",
-                    color = TillColors.textMuted,
-                )
-                OutlinedTextField(
-                    amount,
-                    { amount = it },
-                    label = { Text("Amount (LKR)") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth().focusRequester(focus),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                )
-                OutlinedTextField(
-                    reason,
-                    { reason = it },
-                    label = { Text("Reason (mandatory)") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-        },
-        confirmButton = {
-            Button(
-                onClick = {
-                    if (isDrop) c.recordCashDrop(amount, reason, close)
-                    else c.recordPayout(amount, reason, close)
-                },
-                enabled = !c.busy && amount.isNotBlank() && reason.isNotBlank(),
-            ) { Text("Confirm & Print") }
-        },
-        dismissButton = { TextButton(onClick = close) { Text("Cancel") } },
-    )
+    if (mode == "DROP") {
+        CashDropDialog(c = c, close = close)
+    } else {
+        CashPayOutDialog(c = c, close = close)
+    }
 }
 
 @Composable
@@ -831,107 +796,3 @@ internal fun AccountPayDialog(c: TillController, close: () -> Unit) {
     )
 }
 
-@Composable
-internal fun KhataRepaymentDialog(c: TillController, close: () -> Unit) {
-    var draftOperationId by remember { mutableStateOf(c.newKhataRepaymentOperationId()) }
-    var amount by remember { mutableStateOf("") }
-    var reference by remember { mutableStateOf("") }
-    val selected = c.selectedCustomer
-    val parsedAmount = runCatching { Money.parse(amount.replace(",", "")) }.getOrNull()
-    val validAmount = parsedAmount != null && parsedAmount > Money.ZERO
-
-    AlertDialog(
-        onDismissRequest = close,
-        title = { Text("Khata Repayment (CPR · Cash)") },
-        text = {
-            Column(Modifier.widthIn(min = 460.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                CustomerLookupSection(c)
-                selected?.let { view ->
-                    val newBalance = parsedAmount?.let { view.provisionalBalance - it }
-                    Surface(Modifier.fillMaxWidth(), tonalElevation = 1.dp) {
-                        Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(
-                                "Customer: ${view.account.name.en} (${view.account.accountNo}) · Status: ${view.account.status}",
-                                fontWeight = FontWeight.Bold,
-                            )
-                            Text("Current balance (provisional): LKR ${view.provisionalBalance.display()}")
-                            if (newBalance != null && validAmount) {
-                                Text(
-                                    "New balance after payment: LKR ${newBalance.display()} (provisional)",
-                                    fontWeight = FontWeight.Bold,
-                                )
-                            }
-                        }
-                    }
-                }
-                OutlinedTextField(
-                    amount,
-                    { amount = it },
-                    label = { Text("Cash repayment amount (LKR)") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                )
-                OutlinedTextField(
-                    reference,
-                    { reference = it },
-                    label = { Text("Note / Slip Reference (optional, no PII)") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-        },
-        confirmButton = {
-            Button(
-                onClick = {
-                    selected?.let { c.recordKhataRepayment(it.account.accountId, amount, reference, close, draftOperationId) }
-                },
-                enabled = !c.busy && selected != null && validAmount,
-            ) { Text("Record Payment & Print") }
-        },
-        dismissButton = { TextButton(onClick = close) { Text("Cancel") } },
-    )
-}
-
-@Composable
-private fun CloseSessionScreen(c: TillController) {
-    var counted by remember { mutableStateOf("") }
-    Panel("Close the session") {
-        Text("Count the cash in the drawer and key the total. The till does not show what it expects.", color = TillColors.textMuted)
-        OutlinedTextField(
-            counted, { counted = it }, label = { Text("Counted cash (LKR)") }, singleLine = true,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done),
-            keyboardActions = KeyboardActions(onDone = { c.closeSession(counted) }),
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = { c.closeSession(counted) }, enabled = !c.busy && counted.isNotBlank()) { Text("Close and print the Z-report") }
-            OutlinedButton(onClick = { c.backToSelling() }) { Text("Back to selling") }
-        }
-    }
-}
-
-@Composable
-private fun ZReportScreen(c: TillController) {
-    val z = c.lastZReport ?: return
-    Panel("Z-report · ${z.session.businessDate}") {
-        @Composable
-        fun line(label: String, value: String, bold: Boolean = false) = Row(Modifier.fillMaxWidth()) {
-            Text(label, Modifier.weight(1f))
-            Text(value, fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal)
-        }
-        line("Cashier", z.session.operatorName)
-        line("Receipts", "${z.receiptCount}" + (z.firstReceipt?.let { "  ($it … ${z.lastReceipt})" } ?: ""))
-        line("Sales", "LKR ${z.grossSales.display()}", bold = true)
-        if (z.cashRepayments > Money.ZERO) {
-            line("Khata repayments (cash)", "LKR ${z.cashRepayments.display()}")
-        }
-        line("Float", z.floatAmount.display())
-        line("Expected cash", z.expectedCash.display(), bold = true)
-        line("Counted cash", z.countedCash?.display() ?: "-")
-        line("Variance", z.variance?.display() ?: "-", bold = true)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = { c.afterZReport() }) { Text("Done") }
-            OutlinedButton(onClick = { c.reprintZReport() }) { Text("Print again") }
-        }
-    }
-}
