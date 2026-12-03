@@ -50,6 +50,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.TestPropertySource;
 
 /**
  * Integration tests for K-08-F4 ({@link DocumentBundleHandler}): offline bundle persistence into
@@ -59,6 +60,8 @@ import org.springframework.jdbc.core.JdbcTemplate;
  * {@link DocumentIssued}), and approved {@link DocumentPostIngestHook} M4 compatibility.
  */
 @Import(DocumentBundleHandlerPostgresIntegrationTest.TestHooksConfig.class)
+// Isolates K-08-F4's synthetic RecordingGrnHook (dummy SKU/entity UUIDs) from M4's GrnPostIngestHook.
+@TestPropertySource(properties = "coop-erp.m4trading.grn-hook.enabled=false")
 class DocumentBundleHandlerPostgresIntegrationTest extends SyncIntegrationTest {
 
     private static final UUID SUPPLIER = UUID.fromString("0190a800-0000-7000-8000-000000000009");
