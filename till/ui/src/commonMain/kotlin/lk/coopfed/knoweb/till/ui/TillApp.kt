@@ -37,6 +37,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -79,6 +80,9 @@ import lk.coopfed.knoweb.till.core.time.Times
 @Composable
 fun TillApp(controller: TillController, defaults: EnrolDefaults = EnrolDefaults()) {
     LaunchedEffect(Unit) { controller.start() }
+    DisposableEffect(controller) {
+        onDispose { controller.stop() }
+    }
     TillTheme {
         Surface(
             Modifier.fillMaxSize().onPreviewKeyEvent {

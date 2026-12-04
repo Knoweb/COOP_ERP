@@ -10,6 +10,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
@@ -187,6 +189,8 @@ class TillController(
 
     private var syncJob: Job? = null
     private var idleJob: Job? = null
+    private var statusJob: Job? = null
+    private val lockTransitionMutex = Mutex()
 
     fun start() = act {
         service.start()
@@ -198,6 +202,16 @@ class TillController(
             startSyncLoop()
             startIdleLoop()
         }
+    }
+
+    /** Cancels background polling and status loops when the hosting UI is disposed. */
+    fun stop() {
+        syncJob?.cancel()
+        syncJob = null
+        idleJob?.cancel()
+        idleJob = null
+        statusJob?.cancel()
+        statusJob = null
     }
 
     // ---- enrolment ----
@@ -253,12 +267,26 @@ class TillController(
         idleJob = scope.launch {
             while (isActive) {
                 delay(1_000)
-                checkIdle()
+                lockTransitionMutex.withLock { checkIdleIfNeeded() }
             }
         }
     }
 
     fun checkIdle() {
+        if (lockTransitionMutex.tryLock()) {
+            try {
+                checkIdleIfNeeded()
+            } finally {
+                lockTransitionMutex.unlock()
+            }
+        } else {
+            scope.launch {
+                lockTransitionMutex.withLock { checkIdleIfNeeded() }
+            }
+        }
+    }
+
+    private fun checkIdleIfNeeded() {
         if (screen != Screen.LOCKED && service.operator != null) {
             if (service.checkIdleLock()) {
                 screenBeforeLock = screen
@@ -275,26 +303,49 @@ class TillController(
     }
 
     fun lock() {
+        if (lockTransitionMutex.tryLock()) {
+            try {
+                lockIfNeeded()
+            } finally {
+                lockTransitionMutex.unlock()
+            }
+        } else {
+            scope.launch {
+                lockTransitionMutex.withLock { lockIfNeeded() }
+            }
+        }
+    }
+
+    private fun lockIfNeeded() {
         if (service.operator != null && screen != Screen.LOCKED) {
-            service.lock()
             screenBeforeLock = screen
             screen = Screen.LOCKED
             say("Till locked")
+            service.lock()
         }
     }
 
     fun unlock(pin: String) = act {
         withContext(Dispatchers.Default) { service.unlock(pin) }
-        screen = screenBeforeLock ?: (if (session == null) Screen.OPEN_SESSION else Screen.SELL)
-        screenBeforeLock = null
-        say("Till unlocked")
+        lockTransitionMutex.withLock {
+            restoreUnlockedScreen("Till unlocked")
+        }
     }
 
     fun unlockWithOperator(operator: Operator, pin: String) = act {
         withContext(Dispatchers.Default) { service.unlock(operator, pin) }
-        screen = screenBeforeLock ?: (if (session == null) Screen.OPEN_SESSION else Screen.SELL)
-        screenBeforeLock = null
-        say("Till unlocked as ${service.operator?.displayName}")
+        lockTransitionMutex.withLock {
+            restoreUnlockedScreen("Till unlocked as ${service.operator?.displayName}")
+        }
+    }
+
+    private fun restoreUnlockedScreen(statusMessage: String) {
+        if (!service.isLocked) {
+            screen = screenBeforeLock?.takeIf { it != Screen.LOCKED }
+                ?: if (session == null) Screen.OPEN_SESSION else Screen.SELL
+            screenBeforeLock = null
+            say(statusMessage)
+        }
     }
 
     // ---- session ----
@@ -912,21 +963,28 @@ class TillController(
     }
 
     private fun watchStatus() {
-        scope.launch {
+        if (statusJob?.isActive == true) return
+        statusJob = scope.launch {
             service.status.collect {
-                val wasRevoked = status.revoked
-                status = it
-                // Central revoked the till: back to enrolment (a new code ends the revoke, D-3).
-                if (it.revoked && !wasRevoked && screen != Screen.ENROL) {
-                    screen = Screen.ENROL
-                    lines.clear()
-                    basket.clear()
-                } else if (!it.revoked && wasRevoked && screen == Screen.ENROL && service.isEnrolled) {
-                    screen = Screen.SIGN_IN
-                }
-                if (it.locked && screen != Screen.LOCKED && screen != Screen.ENROL && screen != Screen.SIGN_IN && screen != Screen.STARTING) {
-                    screenBeforeLock = screen
-                    screen = Screen.LOCKED
+                lockTransitionMutex.withLock {
+                    val wasRevoked = status.revoked
+                    status = it
+                    // Central revoked the till: back to enrolment (a new code ends the revoke, D-3).
+                    if (it.revoked && !wasRevoked && screen != Screen.ENROL) {
+                        screen = Screen.ENROL
+                        lines.clear()
+                        basket.clear()
+                    } else if (!it.revoked && wasRevoked && screen == Screen.ENROL && service.isEnrolled) {
+                        screen = Screen.SIGN_IN
+                    }
+                    // Verify live service.isLocked under the mutex so a stale StateFlow
+                    // snapshot emitted before unlock() cannot snap the screen back to LOCKED.
+                    if (it.locked && service.isLocked &&
+                        screen != Screen.LOCKED && screen != Screen.ENROL && screen != Screen.SIGN_IN && screen != Screen.STARTING
+                    ) {
+                        screenBeforeLock = screen
+                        screen = Screen.LOCKED
+                    }
                 }
             }
         }

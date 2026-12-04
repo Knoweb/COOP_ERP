@@ -6,6 +6,8 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TimeSource
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -111,6 +113,7 @@ class ShopManagementControllerTest {
     private fun createController(
         primaryTill: Boolean = true,
         permissions: List<String> = TillPolicy.SHOP_MGMT_PERMISSIONS.toList() + TillPolicy.RECEIPT_ISSUE_PERMISSION,
+        scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined),
     ): Pair<TillController, TestStore> = runBlocking {
         val skuRow = SnapshotRow(
             "sku", "sku-rice", null,
@@ -215,7 +218,6 @@ class ShopManagementControllerTest {
         service.signIn(service.catalogue.operators.first(), "1234")
         service.openSession(Money.parse("1000.00"))
 
-        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         val controller = TillController(
             service = service,
             printer = SimulatorPrinter(),
@@ -508,5 +510,87 @@ class ShopManagementControllerTest {
         assertFalse(secDone)
         assertTrue(secondary.message?.contains("secondary till") == true)
         assertEquals(0, secStore.shopBundles.size)
+    }
+
+    @Test
+    fun rapidLockAndUnlockWithDefaultDispatcher_neverLeavesScreenLocked() = runBlocking {
+        val job = SupervisorJob()
+        val scope = CoroutineScope(job + Dispatchers.Default)
+        val (c, _) = createController(primaryTill = true, scope = scope)
+        try {
+            c.start()
+            val startMark = TimeSource.Monotonic.markNow()
+            while ((c.busy || c.screen != Screen.SIGN_IN) && startMark.elapsedNow() < 5.seconds) {
+                kotlinx.coroutines.delay(5)
+            }
+            c.signIn(c.operators.first(), "1234")
+            val signInMark = TimeSource.Monotonic.markNow()
+            while ((c.busy || c.screen != Screen.SELL) && signInMark.elapsedNow() < 5.seconds) {
+                kotlinx.coroutines.delay(5)
+            }
+            assertEquals(Screen.SELL, c.screen)
+
+            repeat(300) { iter ->
+                c.lock()
+                val lockMark = TimeSource.Monotonic.markNow()
+                while (c.screen != Screen.LOCKED && lockMark.elapsedNow() < 2.seconds) {
+                    kotlinx.coroutines.delay(1)
+                }
+                assertEquals(Screen.LOCKED, c.screen, "expected LOCKED at iter $iter")
+
+                c.unlock("1234")
+                val unlockMark = TimeSource.Monotonic.markNow()
+                while ((c.busy || c.message != "Till unlocked") && unlockMark.elapsedNow() < 2.seconds) {
+                    kotlinx.coroutines.delay(1)
+                }
+                // Let any in-flight watchStatus collector emission settle.
+                kotlinx.coroutines.delay(2)
+                assertEquals(
+                    Screen.SELL,
+                    c.screen,
+                    "screen stuck at ${c.screen} (screenBeforeLock=${c.screenBeforeLock}) after unlock at iter $iter",
+                )
+            }
+        } finally {
+            job.cancel()
+        }
+    }
+
+    @Test
+    fun stopCancelsBackgroundLoops_allowingCleanRestart() = runBlocking {
+        val job = SupervisorJob()
+        val scope = CoroutineScope(job + Dispatchers.Default)
+        val (c, _) = createController(primaryTill = true, scope = scope)
+        try {
+            c.start()
+            val startMark = TimeSource.Monotonic.markNow()
+            while ((c.busy || c.screen != Screen.SIGN_IN) && startMark.elapsedNow() < 5.seconds) {
+                kotlinx.coroutines.delay(5)
+            }
+            c.signIn(c.operators.first(), "1234")
+            val signInMark = TimeSource.Monotonic.markNow()
+            while ((c.busy || c.screen != Screen.SELL) && signInMark.elapsedNow() < 5.seconds) {
+                kotlinx.coroutines.delay(5)
+            }
+            assertTrue(job.children.any { it.isActive }, "expected active background jobs after start/signIn")
+
+            c.stop()
+            val stopMark = TimeSource.Monotonic.markNow()
+            while (job.children.any { it.isActive } && stopMark.elapsedNow() < 2.seconds) {
+                kotlinx.coroutines.delay(5)
+            }
+            assertTrue(job.children.none { it.isActive }, "expected stop() to cancel all background loops")
+
+            // Restarting after dispose re-establishes watchers and restores idle/lock flow.
+            c.start()
+            val restartMark = TimeSource.Monotonic.markNow()
+            while ((c.busy || job.children.none { it.isActive }) && restartMark.elapsedNow() < 5.seconds) {
+                kotlinx.coroutines.delay(5)
+            }
+            assertTrue(job.children.any { it.isActive }, "expected restart after stop() to relaunch loops")
+        } finally {
+            c.stop()
+            job.cancel()
+        }
     }
 }

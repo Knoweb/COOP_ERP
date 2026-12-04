@@ -30,6 +30,7 @@ import kotlin.time.Clock
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
 import kotlinx.datetime.TimeZone
 import kotlinx.serialization.json.JsonObject
@@ -64,13 +65,26 @@ class ShopRemainingScreensTest {
 
     private val shots = File("build/ui-screens").apply { mkdirs() }
 
+    private data class ShopFixture(
+        val controller: TillController,
+        val store: SqlTillStore,
+        val scope: CoroutineScope,
+        val driver: AutoCloseable,
+    ) : AutoCloseable {
+        override fun close() {
+            controller.stop()
+            scope.cancel()
+            driver.close()
+        }
+    }
+
     private fun setupShopFixture(
         primaryTill: Boolean = true,
         positionNo: Int = if (primaryTill) 1 else 2,
         offlineMode: Boolean = false,
         extraSkuCount: Int = 10,
         includeExpectedDrops: Boolean = false,
-    ): Pair<TillController, SqlTillStore> {
+    ): ShopFixture {
         val home = Files.createTempDirectory("till-shop-remaining-ui")
         val driver = EncryptedJvmDatabase.open(home.resolve("till.db"), "4c".repeat(32))
         val store = SqlTillStore(driver)
@@ -199,11 +213,12 @@ class ShopRemainingScreensTest {
             )
         }
 
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         val controller = TillController(
             service,
             PreviewFolderPrinter(home.resolve("prints")),
             SkiaReceiptRasteriser(),
-            CoroutineScope(SupervisorJob() + Dispatchers.Default),
+            scope,
             zone,
             syncEveryMillis = 3_600_000,
         )
@@ -216,7 +231,7 @@ class ShopRemainingScreensTest {
             service.start()
         }
         controller.start()
-        return controller to store
+        return ShopFixture(controller, store, scope, driver)
     }
 
     private fun skuRow(
@@ -262,13 +277,32 @@ class ShopRemainingScreensTest {
         waitUntil(timeoutMillis = 5_000) { controller.screen == Screen.SHOP_MGMT_HOME && !controller.busy }
     }
 
+    private fun runShopUi(
+        width: Int,
+        height: Int,
+        primaryTill: Boolean = true,
+        offlineMode: Boolean = false,
+        includeExpectedDrops: Boolean = false,
+        syncFirst: Boolean = false,
+        block: androidx.compose.ui.test.ComposeUiTest.(TillController, SqlTillStore) -> Unit,
+    ) {
+        @Suppress("DEPRECATION")
+        runDesktopComposeUiTest(width = width, height = height) {
+            setupShopFixture(
+                primaryTill = primaryTill,
+                offlineMode = offlineMode,
+                includeExpectedDrops = includeExpectedDrops,
+            ).use { fixture ->
+                setContent { TillTheme { TillApp(fixture.controller) } }
+                enterShopManagement(fixture.controller, syncFirst = syncFirst)
+                block(fixture.controller, fixture.store)
+            }
+        }
+    }
+
     @Test
     fun writeOff_primaryWorkflowValidationScrollingAndSubmission() {
-        @Suppress("DEPRECATION")
-        runDesktopComposeUiTest(width = 1366, height = 768) {
-            val (controller, store) = setupShopFixture(primaryTill = true)
-            setContent { TillTheme { TillApp(controller) } }
-            enterShopManagement(controller)
+        runShopUi(width = 1366, height = 768, primaryTill = true) { controller, store ->
             controller.openShopWriteOffScreen()
             waitUntil(timeoutMillis = 5_000) {
                 onAllNodes(hasText("Write-off Details & Item Entry")).fetchSemanticsNodes().isNotEmpty()
@@ -324,11 +358,7 @@ class ShopRemainingScreensTest {
 
     @Test
     fun writeOff_secondaryTillPreservesQueueAndBackNavigates() {
-        @Suppress("DEPRECATION")
-        runDesktopComposeUiTest(width = 1366, height = 768) {
-            val (controller, store) = setupShopFixture(primaryTill = false, offlineMode = true)
-            setContent { TillTheme { TillApp(controller) } }
-            enterShopManagement(controller, syncFirst = true)
+        runShopUi(width = 1366, height = 768, primaryTill = false, offlineMode = true, syncFirst = true) { controller, store ->
             val pendingBefore = store.pendingCount()
             assertFalse(controller.isPrimaryTill)
 
@@ -353,11 +383,7 @@ class ShopRemainingScreensTest {
 
     @Test
     fun repack_primarySubmissionMatchedItemAndBackNavigation() {
-        @Suppress("DEPRECATION")
-        runDesktopComposeUiTest(width = 1366, height = 768) {
-            val (controller, store) = setupShopFixture(primaryTill = true)
-            setContent { TillTheme { TillApp(controller) } }
-            enterShopManagement(controller)
+        runShopUi(width = 1366, height = 768, primaryTill = true) { controller, store ->
             controller.openShopRepackScreen()
             waitUntil(timeoutMillis = 5_000) {
                 onAllNodes(hasText("Repack Summary")).fetchSemanticsNodes().isNotEmpty()
@@ -389,11 +415,7 @@ class ShopRemainingScreensTest {
 
     @Test
     fun transfer_primaryWorkflowValidationScrollingAndSecondaryRestrictions() {
-        @Suppress("DEPRECATION")
-        runDesktopComposeUiTest(width = 1366, height = 768) {
-            val (controller, store) = setupShopFixture(primaryTill = true)
-            setContent { TillTheme { TillApp(controller) } }
-            enterShopManagement(controller)
+        runShopUi(width = 1366, height = 768, primaryTill = true) { controller, store ->
             controller.openShopTransferScreen()
             waitUntil(timeoutMillis = 5_000) {
                 onAllNodes(hasText("Transfer Destination")).fetchSemanticsNodes().isNotEmpty()
@@ -432,11 +454,7 @@ class ShopRemainingScreensTest {
         }
 
         // Secondary till restriction + offline preservation + Back navigation
-        @Suppress("DEPRECATION")
-        runDesktopComposeUiTest(width = 1366, height = 768) {
-            val (controller, store) = setupShopFixture(primaryTill = false, offlineMode = true)
-            setContent { TillTheme { TillApp(controller) } }
-            enterShopManagement(controller, syncFirst = true)
+        runShopUi(width = 1366, height = 768, primaryTill = false, offlineMode = true, syncFirst = true) { controller, store ->
             val pendingBefore = store.pendingCount()
 
             controller.openShopTransferScreen()
@@ -457,12 +475,7 @@ class ShopRemainingScreensTest {
 
     @Test
     fun allFourScreens_adaptToNarrowWindowAsStackedLayouts() {
-        @Suppress("DEPRECATION")
-        runDesktopComposeUiTest(width = 760, height = 720) {
-            val (controller, _) = setupShopFixture(primaryTill = true)
-            setContent { TillTheme { TillApp(controller) } }
-            enterShopManagement(controller)
-
+        runShopUi(width = 760, height = 720, primaryTill = true) { controller, _ ->
             controller.openShopWriteOffScreen()
             waitUntil(timeoutMillis = 5_000) { controller.screen == Screen.SHOP_WRITEOFF }
             onNodeWithTag("writeoffWorkspaceStacked").assertExists()
@@ -487,14 +500,11 @@ class ShopRemainingScreensTest {
 
     @Test
     fun capturesVisualScreenshotsAcrossResolutionsForAllFourScreens() {
+        // Run each screen in its own Compose test window so slow software rendering stays
+        // well below runDesktopComposeUiTest's 1-minute per-block coroutine timeout.
         listOf(1280 to 720, 1366 to 768, 1536 to 864, 1920 to 1080).forEach { (w, h) ->
-            @Suppress("DEPRECATION")
-            runDesktopComposeUiTest(width = w, height = h) {
-                val (controller, _) = setupShopFixture(primaryTill = true, includeExpectedDrops = true)
-                setContent { TillTheme { TillApp(controller) } }
-                enterShopManagement(controller)
-
-                // 1. WOF — empty & populated
+            // 1. WOF — empty & populated
+            runShopUi(width = w, height = h, primaryTill = true, includeExpectedDrops = true) { controller, _ ->
                 controller.openShopWriteOffScreen()
                 waitUntil(timeoutMillis = 5_000) {
                     onAllNodes(hasText("Write-off Details & Item Entry")).fetchSemanticsNodes().isNotEmpty()
@@ -516,9 +526,10 @@ class ShopRemainingScreensTest {
                 if (w in listOf(1280, 1366, 1920)) {
                     saveShot("shop-wof-populated-${w}x${h}.png")
                 }
+            }
 
-                // 2. RPK — populated
-                controller.backToShopMgmtHome()
+            // 2. RPK — populated
+            runShopUi(width = w, height = h, primaryTill = true, includeExpectedDrops = true) { controller, _ ->
                 controller.openShopRepackScreen()
                 waitUntil(timeoutMillis = 5_000) {
                     onAllNodes(hasText("Repack Summary")).fetchSemanticsNodes().isNotEmpty()
@@ -528,9 +539,10 @@ class ShopRemainingScreensTest {
                 if (w in listOf(1280, 1366, 1920)) {
                     saveShot("shop-rpk-populated-${w}x${h}.png")
                 }
+            }
 
-                // 3. XFR — empty & populated
-                controller.backToShopMgmtHome()
+            // 3. XFR — empty & populated
+            runShopUi(width = w, height = h, primaryTill = true, includeExpectedDrops = true) { controller, _ ->
                 controller.openShopTransferScreen()
                 waitUntil(timeoutMillis = 5_000) {
                     onAllNodes(hasText("Transfer Destination")).fetchSemanticsNodes().isNotEmpty()
@@ -551,9 +563,10 @@ class ShopRemainingScreensTest {
                 if (w in listOf(1280, 1366, 1920)) {
                     saveShot("shop-xfr-populated-${w}x${h}.png")
                 }
+            }
 
-                // 4. GRN — empty, populated, and review step
-                controller.backToShopMgmtHome()
+            // 4. GRN — empty, populated, and review step
+            runShopUi(width = w, height = h, primaryTill = true, includeExpectedDrops = true) { controller, _ ->
                 controller.openShopGrnScreen()
                 waitUntil(timeoutMillis = 5_000) {
                     onAllNodes(hasText("Delivery Information")).fetchSemanticsNodes().isNotEmpty()
@@ -593,12 +606,7 @@ class ShopRemainingScreensTest {
         }
 
         // Secondary Till visual captures at 1366x768 for all 4 screens
-        @Suppress("DEPRECATION")
-        runDesktopComposeUiTest(width = 1366, height = 768) {
-            val (controller, _) = setupShopFixture(primaryTill = false, offlineMode = true)
-            setContent { TillTheme { TillApp(controller) } }
-            enterShopManagement(controller, syncFirst = true)
-
+        runShopUi(width = 1366, height = 768, primaryTill = false, offlineMode = true, syncFirst = true) { controller, _ ->
             controller.openShopWriteOffScreen()
             waitUntil(timeoutMillis = 5_000) { controller.screen == Screen.SHOP_WRITEOFF }
             saveShot("shop-wof-secondary-1366x768.png")
