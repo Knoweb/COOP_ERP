@@ -922,6 +922,14 @@ textarea {
   overflow-x: hidden;
 }
 
+.shell-sidebar .shell-nav__empty {
+  margin: 0;
+  padding: var(--space-1) var(--space-2);
+  color: var(--color-on-accent);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height);
+}
+
 .shell-sidebar .shell-nav ul {
   display: flex;
   flex-direction: column;
@@ -1323,8 +1331,11 @@ textarea {
 }
 
 .scope-banner--warning {
-  border-left-color: var(--color-brand-accent1);
+  padding: var(--space-1) var(--space-2);
+  border-left: var(--border-width-marker) solid var(--color-brand-accent1);
+  border-radius: var(--radius);
   background: var(--color-disputed-bg);
+  color: var(--color-text);
 }
 
 .scope-acting {
@@ -9263,19 +9274,23 @@ button[type="submit"]:not(:disabled):hover,
   align-items: start;
 }
 
-.catalogue-department-card .catalogue-form-field>span {
-  font-size: var(--font-size-xs);
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.4px;
-  color: var(--color-text-muted);
-  line-height: var(--line-height);
+.catalogue-department-card .catalogue-form-field>span,
+.catalogue-department-card .catalogue-form-field label,
+.catalogue-department-card .catalogue-form-field label>span,
+.catalogue-department-card .catalogue-filter-label {
+  font-size: var(--font-size-xs) !important;
+  font-weight: 700 !important;
+  text-transform: uppercase !important;
+  letter-spacing: 0.4px !important;
+  color: var(--color-text-muted) !important;
+  line-height: var(--line-height) !important;
 }
 
 .catalogue-department-card .catalogue-form-field input[type="text"],
 .catalogue-department-card .catalogue-form-field input[type="number"],
 .catalogue-department-card .catalogue-form-field select,
-.catalogue-department-card .catalogue-form-field textarea {
+.catalogue-department-card .catalogue-form-field textarea,
+.catalogue-department-card .register-dropdown-trigger {
   background: var(--color-surface) !important;
   border-radius: 10px !important;
 }
@@ -10756,6 +10771,20 @@ button[type="submit"]:not(:disabled):hover,
 /* ====
    Catalogue Form Dropdown Styling (Universal for NewSku, SkuPage, Conversions)
    ==== */
+.catalogue-dropdown-native {
+  position: absolute !important;
+  opacity: 0 !important;
+  width: 1px !important;
+  height: 1px !important;
+  padding: 0 !important;
+  margin: -1px !important;
+  overflow: hidden !important;
+  clip: rect(0, 0, 0, 0) !important;
+  white-space: nowrap !important;
+  border: 0 !important;
+  pointer-events: none !important;
+}
+
 .catalogue-form-field .register-dropdown-trigger,
 .register-dropdown-trigger {
   display: flex !important;

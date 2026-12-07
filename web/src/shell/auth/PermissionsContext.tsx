@@ -92,8 +92,17 @@ export function PermissionsProvider({ children }: { children: ReactNode }) {
 
   const state = useMemo<PermissionsState | null>(() => {
     if (query.data) {
+      // A user with zero role assignments and zero external grants has no scope in the kernel,
+      // even if a dev token carries `cls: "OWN"` (ISO-09).
+      const noScope =
+        query.data.policyClass === "NONE" ||
+        (!query.data.activeScope &&
+          Array.isArray(query.data.scopes) &&
+          query.data.scopes.length === 0 &&
+          (query.data.grantedEntities?.length ?? 0) === 0 &&
+          query.data.permissions.length === 0);
       return {
-        policyClass: query.data.policyClass,
+        policyClass: noScope ? "NONE" : query.data.policyClass,
         permissions: query.data.permissions,
         failed: false,
         activeScope: query.data.activeScope ?? null

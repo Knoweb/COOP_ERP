@@ -95,14 +95,21 @@ export const ScopeContext = createContext<ScopeState | null>(null);
 /** Put once around the pages by the shell (router.tsx). Must be inside RequireLogin. */
 export function ScopeProvider({ children }: { children: ReactNode }) {
   const session = useSession();
-  const entityId = session?.entityId ?? null;
-  const policyClass = session?.policyClass ?? "NONE";
   const permissions = usePermissions();
   const intl = useIntl();
 
+  // Prefer the kernel-resolved NONE class over raw JWT claims: a user with zero roles
+  // can still carry `cls: "OWN"` and `ent` in a dev token while holding no scope at all
+  // (ISO-09). Keep the token's non-NONE class when permissions have not resolved or in tests
+  // that override session.policyClass directly.
+  const policyClass =
+    permissions?.policyClass === "NONE" ? "NONE" : (session?.policyClass ?? permissions?.policyClass ?? "NONE");
+  const active = permissions?.activeScope;
+  const entityId =
+    policyClass === "NONE" ? null : (active?.entityId ?? session?.entityId ?? null);
+
   // Worked out again only when the entity or the class changes, not on every token renewal.
   // A user who holds one place only acts there: the session read names it (PermissionsContext).
-  const active = permissions?.activeScope;
   const locationId = active && active.entityId === entityId ? (active.locationId ?? null) : null;
   // This provider is outside its own context, so its client is told the location: without it the
   // entity read of a user who holds one place only named the entity alone and was refused (400).
