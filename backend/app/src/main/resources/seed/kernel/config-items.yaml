@@ -480,6 +480,16 @@ config_items:
     default: 32
     scope_kind: FEDERATION
     change_permission: sys.config.manage
+  # PRF-07 (NFR-PRF): per-client call ceiling for non-sync /v1/** API traffic.
+  - key: api.rate.calls_per_minute
+    value_type: INTEGER
+    schema: { minimum: 1, maximum: 60000 }
+    description_en: The most API calls one client may make in a minute before receiving 429
+    description_si: 429 ලැබීමට පෙර එක් සේවාදායකයෙකුට විනාඩියකදී කළ හැකි උපරිම API ඇමතුම් ගණන
+    description_ta: 429 பெறுவதற்கு முன் ஒரு வாடிக்கையாளர் ஒரு நிமிடத்தில் செய்யக்கூடிய அதிகபட்ச API அழைப்புகள்
+    default: 600
+    scope_kind: FEDERATION
+    change_permission: sys.config.manage
   # M2-06: product images (22A section 6, AttachImage; doc 22 section 3.4). The thumbnail is made
   # in plain Java (javax.imageio), so the types are the ones it reads; the kernel's
   # attachment.max_bytes and attachment.content_types still bound every upload.
