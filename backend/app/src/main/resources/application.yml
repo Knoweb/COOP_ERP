@@ -69,6 +69,9 @@ server:
 coop-erp:
   role: ${COOP_ERP_ROLE:web}
   business-timezone: Asia/Colombo
+  api:
+    rate-limit:
+      enabled: ${COOP_ERP_API_RATE_LIMIT_ENABLED:true}
 
   # The entity the platform itself acts as when no request is behind the work: a scheduled job
   # that must leave an audit record (a timed-out run, a numbering gap) records it in the OWN

@@ -75,6 +75,7 @@ public class ProblemResponses {
             Map.entry("sync.batch_too_large", HttpStatus.PAYLOAD_TOO_LARGE),
             Map.entry("sync.app_below_floor", HttpStatus.UPGRADE_REQUIRED),
             Map.entry("sync.rate_limited", HttpStatus.TOO_MANY_REQUESTS),
+            Map.entry("api.rate_limited", HttpStatus.TOO_MANY_REQUESTS),
             // Wave 2: a quarantine row the caller cannot see (CR-32-1 item 2), and a render that
             // found every browser slot taken (TWK-28), which the caller may try again.
             Map.entry("sync.quarantine.not_found", HttpStatus.NOT_FOUND),
