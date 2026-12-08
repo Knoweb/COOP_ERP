@@ -165,6 +165,11 @@ audit_event_types:
     severity: REVIEW
     offline_capturable: true
     description_en: An unfinished sale parked on a till was abandoned
+  # doc 26 section 3.7: switching till operating mode between SALES and SHOP_MGMT (audited offline).
+  - code: MODE_SWITCH_SHOP_MGMT
+    severity: INFO
+    offline_capturable: true
+    description_en: Operators switched till mode between sales and shop management
   # doc 31 section 4 (TILL-PLAT-07): release registry and rollout control.
   - code: RELEASE_PUBLISHED
     severity: INFO

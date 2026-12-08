@@ -42,6 +42,7 @@ import kotlinx.serialization.json.putJsonObject
 import lk.coopfed.knoweb.till.core.TillPolicy
 import lk.coopfed.knoweb.till.core.TillService
 import lk.coopfed.knoweb.till.core.id.UuidV7
+import lk.coopfed.knoweb.till.core.model.Anomaly
 import lk.coopfed.knoweb.till.core.model.DeviceIdentity
 import lk.coopfed.knoweb.till.core.port.Central
 import lk.coopfed.knoweb.till.core.port.CentralUnreachable
@@ -604,7 +605,10 @@ class ShopRemainingScreensTest {
                 }
             }
         }
+    }
 
+    @Test
+    fun capturesSecondaryScreenshotsAtDesktopResolution() {
         // Secondary Till visual captures at 1366x768 for all 4 screens
         runShopUi(width = 1366, height = 768, primaryTill = false, offlineMode = true, syncFirst = true) { controller, _ ->
             controller.openShopWriteOffScreen()
@@ -625,6 +629,41 @@ class ShopRemainingScreensTest {
             controller.openShopGrnScreen()
             waitUntil(timeoutMillis = 5_000) { controller.screen == Screen.SHOP_GRN }
             saveShot("shop-grn-secondary-1366x768.png")
+        }
+    }
+
+    @Test
+    fun problemsDialog_displaysQuarantinedDetailsAndClosesOnSeen() {
+        @Suppress("DEPRECATION")
+        runDesktopComposeUiTest(width = 1366, height = 768) {
+            val (controller, store) = setupShopFixture(primaryTill = true)
+            setContent { TillTheme { TillApp(controller) } }
+            enterShopManagement(controller)
+
+            val baseTime = 1796618100000L
+            for (seq in 18L..20L) {
+                store.addAnomaly(
+                    Anomaly(
+                        kind = Anomaly.QUARANTINED,
+                        deviceSeq = seq,
+                        eventId = "0190f0de-0000-7000-8000-0000000000$seq",
+                        reason = "SCHEMA",
+                        detail = "Central refused fact $seq (SCHEMA); it stands as issued at the till, the office must repair it at central",
+                        notedAt = baseTime + seq * 1000L,
+                    ),
+                )
+            }
+
+            controller.showProblems()
+            waitUntil(timeoutMillis = 5_000) {
+                onAllNodes(hasText("Problems for the office")).fetchSemanticsNodes().isNotEmpty()
+            }
+            onNodeWithText("3 problems").assertExists()
+            onNodeWithText("Central refused fact 20 (SCHEMA); it stands as issued at the till, the office must repair it at central").assertExists()
+            saveShot("problems-dialog-1366x768.png")
+
+            onNodeWithText("Seen").performClick()
+            waitUntil(timeoutMillis = 5_000) { controller.problemsShown == null }
         }
     }
 
