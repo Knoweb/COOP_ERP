@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
@@ -63,6 +64,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import kotlin.time.Instant
 import lk.coopfed.knoweb.till.core.model.Anomaly
 import lk.coopfed.knoweb.till.core.money.Money
@@ -402,25 +405,167 @@ private fun Banners(c: TillController) {
 
 @Composable
 private fun ProblemsDialog(c: TillController, problems: List<Anomaly>) {
-    AlertDialog(
+    val uiFont = rememberPosFontFamily()
+    Dialog(
         onDismissRequest = { c.closeProblems() },
-        title = { Text("Problems for the office") },
-        text = {
-            LazyColumn(Modifier.widthIn(max = 640.dp)) {
-                itemsIndexed(problems) { _, p ->
-                    Column(Modifier.padding(vertical = 6.dp)) {
-                        Text(
-                            Times.printed(Instant.fromEpochMilliseconds(p.notedAt), c.zoneForScreens) + " · " + p.kind,
-                            color = TillColors.textMuted, fontSize = 12.sp,
-                        )
-                        Text(p.detail)
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Surface(
+            color = Color.White,
+            shape = RoundedCornerShape(16.dp),
+            shadowElevation = 12.dp,
+            border = BorderStroke(1.dp, LightPosPalette.cardBorder),
+            modifier = Modifier
+                .padding(horizontal = 24.dp, vertical = 20.dp)
+                .widthIn(max = 580.dp)
+                .fillMaxWidth(),
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Surface(
+                        color = LightPosPalette.disputedBg,
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, LightPosPalette.disputedBorder),
+                        modifier = Modifier.size(38.dp),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            ShopWarningTriangleIcon(color = LightPosPalette.disputedText)
+                        }
                     }
-                    HorizontalDivider()
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        Text(
+                            text = "Problems for the office",
+                            color = LightPosPalette.textMain,
+                            fontFamily = uiFont,
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                        )
+                        Text(
+                            text = "Central could not apply these synced facts. They remain issued on this till until repaired at central.",
+                            color = LightPosPalette.textMuted,
+                            fontFamily = uiFont,
+                            fontSize = 12.sp,
+                        )
+                    }
+                    Surface(
+                        color = LightPosPalette.disputedBg,
+                        shape = RoundedCornerShape(999.dp),
+                        border = BorderStroke(1.dp, LightPosPalette.disputedBorder),
+                    ) {
+                        Text(
+                            text = "${problems.size} ${if (problems.size == 1) "problem" else "problems"}",
+                            color = LightPosPalette.disputedText,
+                            fontFamily = uiFont,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                        )
+                    }
+                }
+
+                HorizontalDivider(color = LightPosPalette.divider)
+
+                Surface(
+                    color = Color(0xFFF8FAFC),
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, LightPosPalette.headerBorder),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 100.dp, max = 380.dp),
+                        contentPadding = PaddingValues(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        itemsIndexed(problems) { _, p ->
+                            val isQuarantined = p.kind == Anomaly.QUARANTINED
+                            Surface(
+                                color = Color.White,
+                                shape = RoundedCornerShape(10.dp),
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (isQuarantined) LightPosPalette.disputedBorder else LightPosPalette.headerBorder,
+                                ),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Column(
+                                    modifier = Modifier.fillMaxWidth().padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(5.dp),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                    ) {
+                                        Text(
+                                            text = Times.printed(Instant.fromEpochMilliseconds(p.notedAt), c.zoneForScreens) + " · " + p.kind,
+                                            color = LightPosPalette.textMuted,
+                                            fontFamily = uiFont,
+                                            fontSize = 11.5.sp,
+                                            fontWeight = FontWeight.Medium,
+                                        )
+                                        Surface(
+                                            color = if (isQuarantined) LightPosPalette.disputedBg else Color(0xFFF1F5F9),
+                                            shape = RoundedCornerShape(999.dp),
+                                            border = BorderStroke(
+                                                1.dp,
+                                                if (isQuarantined) LightPosPalette.disputedBorder else LightPosPalette.headerBorder,
+                                            ),
+                                        ) {
+                                            Text(
+                                                text = p.kind,
+                                                color = if (isQuarantined) LightPosPalette.disputedText else LightPosPalette.textMain,
+                                                fontFamily = uiFont,
+                                                fontSize = 10.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                            )
+                                        }
+                                    }
+                                    Text(
+                                        text = p.detail,
+                                        color = LightPosPalette.textMain,
+                                        fontFamily = uiFont,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        lineHeight = 18.sp,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    ShopPrimaryActionButton(
+                        text = "Seen",
+                        loadingText = "Seen",
+                        busy = false,
+                        enabled = true,
+                        onClick = { c.closeProblems() },
+                        uiFont = uiFont,
+                        modifier = Modifier.widthIn(min = 120.dp),
+                        height = 40.dp,
+                    )
                 }
             }
-        },
-        confirmButton = { Button(onClick = { c.closeProblems() }) { Text("Seen") } },
-    )
+        }
+    }
 }
 
 @Composable

@@ -96,6 +96,34 @@ class DeviceAuditIntegrationTest extends SyncIntegrationTest {
         assertThat(outboxSequences()).containsExactly(5L);
     }
 
+    @Test
+    void modeSwitchAuditRowIsAcceptedAndStored() {
+        ObjectNode row = event(1, "audit.mode_switch.v1");
+        ObjectNode payload = row.putObject("payload");
+        payload.put("event_type_code", "MODE_SWITCH_SHOP_MGMT");
+        payload.put("subject_table", "till_position");
+        payload.put("subject_id", POSITION.toString());
+        payload.put("till_position_id", POSITION.toString());
+        payload.put("reason_code", "MODE_SWITCH");
+        payload.putObject("before_state").put("mode", "SALES");
+        payload.putObject("after_state").put("mode", "SHOP_MGMT");
+
+        ResponseEntity<JsonNode> ack = upload(Ids.next(), 1, List.of(row));
+
+        assertThat(ack.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(outcomes(ack.getBody())).containsExactly("APPLIED");
+        Map<String, Object> audit = auditRow(UUID.fromString(row.get("event_id").asText()));
+        assertThat(audit)
+                .containsEntry("event_type_code", "MODE_SWITCH_SHOP_MGMT")
+                .containsEntry("subject_table", "till_position")
+                .containsEntry("subject_id", POSITION)
+                .containsEntry("till_position_id", POSITION)
+                .containsEntry("reason_code", "MODE_SWITCH");
+        assertThat(String.valueOf(audit.get("before_state"))).contains("SALES");
+        assertThat(String.valueOf(audit.get("after_state"))).contains("SHOP_MGMT");
+        assertThat(outboxSequences()).containsExactly(1L);
+    }
+
     /** An audit row of the till, in the envelope of doc 19 section 6.1. */
     private ObjectNode auditEvent(long seq, String code, String subjectTable, UUID subjectId) {
         ObjectNode event = event(seq, "audit.recorded.v1");
