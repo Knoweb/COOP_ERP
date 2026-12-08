@@ -7029,6 +7029,85 @@ button[type="submit"]:not(:disabled):hover,
   font-size: 13.5px;
 }
 
+.party-grant-entities {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px;
+  max-height: 176px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  border-radius: 10px;
+  border: 1px solid var(--color-polish-21);
+  background: var(--color-surface);
+  box-shadow: 0 1px 3px var(--color-polish-14);
+  box-sizing: border-box;
+  width: 100%;
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-border-control) transparent;
+}
+
+.party-grant-entities::-webkit-scrollbar {
+  width: 5px;
+}
+
+.party-grant-entities::-webkit-scrollbar-track {
+  background: transparent;
+  margin: 6px 0;
+}
+
+.party-grant-entities::-webkit-scrollbar-thumb {
+  background: var(--color-border-control);
+  border-radius: var(--radius-pill);
+}
+
+.party-grant-entity-option {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 36px;
+  padding: 6px 10px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  font-size: 13.5px;
+  font-weight: 400;
+  line-height: 1.35;
+  color: var(--color-text);
+  cursor: pointer;
+  user-select: none;
+  box-sizing: border-box;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.party-grant-entity-option:hover {
+  background: var(--color-polish-29);
+}
+
+.party-grant-entity-option:has(input[type="checkbox"]:checked) {
+  background: var(--color-polish-29);
+  border-color: var(--color-polish-19);
+  color: var(--color-accent);
+  font-weight: 500;
+}
+
+.party-grant-entity-option:focus-within {
+  border-color: var(--color-accent);
+  box-shadow: 0 0 0 2px var(--color-polish-27);
+}
+
+.party-grant-entity-option input[type="checkbox"] {
+  width: 16px !important;
+  height: 16px !important;
+  min-width: 16px !important;
+  min-height: 16px !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  flex-shrink: 0;
+  border-radius: 4px;
+  accent-color: var(--color-accent);
+  cursor: pointer;
+}
+
 .party-grant-form__footer {
   display: flex;
   justify-content: flex-end;

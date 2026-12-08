@@ -191,6 +191,19 @@ export function GrantsPage() {
             </div>
 
             <div className="party-form-field">
+              <label htmlFor="grant-until-input" className="party-form-field__label">
+                {t("party.grants.until").text}
+              </label>
+              <CustomDatePicker
+                id="grant-until-input"
+                value={until}
+                onChange={(val) => setUntil(val)}
+                ariaLabel={t("party.grants.until").text}
+                required
+              />
+            </div>
+
+            <div className="party-form-field party-form-field--full">
               <span id="grant-entity-label" className="party-form-field__label">
                 {t("party.grants.entities").text}
               </span>
@@ -215,19 +228,6 @@ export function GrantsPage() {
                   );
                 })}
               </div>
-            </div>
-
-            <div className="party-form-field">
-              <label htmlFor="grant-until-input" className="party-form-field__label">
-                {t("party.grants.until").text}
-              </label>
-              <CustomDatePicker
-                id="grant-until-input"
-                value={until}
-                onChange={(val) => setUntil(val)}
-                ariaLabel={t("party.grants.until").text}
-                required
-              />
             </div>
 
             <label className="party-form-field party-form-field--full">
