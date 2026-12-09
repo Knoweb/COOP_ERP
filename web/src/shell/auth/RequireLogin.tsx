@@ -38,8 +38,8 @@ export function RequireLogin({ children }: { children: ReactNode }) {
               <img src={coopLogo} alt="" aria-hidden="true" className="auth-screen__logo" />
             </div>
             <div className="auth-screen__brand" aria-hidden="true">
-              <span className="auth-screen__brand-primary">Co-op</span>{" "}
-              <span className="auth-screen__brand-secondary">ERP</span>
+              <span className="auth-screen__brand-primary">{t("shell.brand.name").text}</span>{" "}
+              <span className="auth-screen__brand-secondary">{t("shell.brand.badge").text}</span>
             </div>
             <h1 className="auth-screen__error-title">{t("shell.auth.failed").text}</h1>
             <p className="auth-screen__error-detail">{auth.error.message}</p>
@@ -72,8 +72,8 @@ export function RequireLogin({ children }: { children: ReactNode }) {
             </div>
 
             <div className="auth-screen__brand" aria-hidden="true">
-              <span className="auth-screen__brand-primary">Co-op</span>{" "}
-              <span className="auth-screen__brand-secondary">ERP</span>
+              <span className="auth-screen__brand-primary">{t("shell.brand.name").text}</span>{" "}
+              <span className="auth-screen__brand-secondary">{t("shell.brand.badge").text}</span>
             </div>
             <p className="auth-screen__sub">{t("shell.home.welcome_sub").text}</p>
 

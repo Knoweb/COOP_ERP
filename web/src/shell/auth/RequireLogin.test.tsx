@@ -17,7 +17,7 @@ vi.mock("react-oidc-context", () => ({
   hasAuthParams: () => false
 }));
 
-function renderGate(locale: "en" | "ta" = "en") {
+function renderGate(locale: "en" | "si" | "ta" = "en") {
   return render(
     <IntlProvider locale={locale} messages={messages[locale]}>
       <RequireLogin>
@@ -68,5 +68,13 @@ describe("RequireLogin", () => {
 
     fireEvent.click(screen.getByText("Try again"));
     expect(auth.signinRedirect).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(["en", "si", "ta"] as const)("renders the Co-op ERP brand in %s without fallback", (locale) => {
+    renderGate(locale);
+
+    expect(screen.getByText("Co-op")).toBeTruthy();
+    expect(screen.getByText("ERP")).toBeTruthy();
+    expect(screen.queryByText("EN")).toBeNull();
   });
 });
