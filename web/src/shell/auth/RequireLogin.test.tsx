@@ -41,6 +41,7 @@ describe("RequireLogin", () => {
     expect(auth.signinRedirect).toHaveBeenCalledWith({ state: { returnTo: "/hello?lang=ta" } });
     expect(screen.queryByText("the back office")).toBeNull();
     expect(screen.getByText("உங்களை உள்நுழைக்கிறது …")).toBeTruthy();
+    expect(screen.getByText("உங்கள் கூட்டுறவு பணிச்சூழலுடன் பாதுகாப்பாக இணைகிறது…")).toBeTruthy();
   });
 
   it("shows the application to somebody who is signed in", () => {

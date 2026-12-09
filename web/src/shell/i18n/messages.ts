@@ -25,6 +25,7 @@ export const SHELL_MESSAGES: Catalogue = {
   en: {
     "shell.lang_fallback": "Not translated yet; shown in English",
     "shell.auth.signing_in": "Signing you in …",
+    "shell.auth.signing_in_hint": "Connecting securely to your cooperative workspace…",
     "shell.auth.failed": "Sign-in did not work",
     "shell.auth.try_again": "Try again",
     "shell.auth.sign_out": "Sign out",
@@ -118,6 +119,7 @@ export const SHELL_MESSAGES: Catalogue = {
   si: {
     "shell.lang_fallback": "තවම පරිවර්තනය කර නැත; ඉංග්‍රීසියෙන් පෙන්වයි",
     "shell.auth.signing_in": "ඔබව පුරනය කරමින් …",
+    "shell.auth.signing_in_hint": "ඔබේ සමුපකාර වැඩපරිසරයට ආරක්ෂිතව සම්බන්ධ වෙමින්…",
     "shell.auth.failed": "පුරනය වීම සාර්ථක නොවීය",
     "shell.auth.try_again": "නැවත උත්සාහ කරන්න",
     "shell.auth.sign_out": "පිටවන්න",
@@ -211,6 +213,7 @@ export const SHELL_MESSAGES: Catalogue = {
   ta: {
     "shell.lang_fallback": "இன்னும் மொழிபெயர்க்கப்படவில்லை; ஆங்கிலத்தில் காட்டப்படுகிறது",
     "shell.auth.signing_in": "உங்களை உள்நுழைக்கிறது …",
+    "shell.auth.signing_in_hint": "உங்கள் கூட்டுறவு பணிச்சூழலுடன் பாதுகாப்பாக இணைகிறது…",
     "shell.auth.failed": "உள்நுழைவு வெற்றியடையவில்லை",
     "shell.auth.try_again": "மீண்டும் முயற்சிக்கவும்",
     "shell.auth.sign_out": "வெளியேறு",
