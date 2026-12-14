@@ -43,4 +43,17 @@ regexes = [
   # screens, 28 September 2026); no system ever issued it. The value was replaced by a plainly
   # fake one; the commit stays in the history.
   '''Kp7wQ2xZr9Ta''',
+  # The public RFC 6238 test vector (ASCII "12345678901234567890") used as the development
+  # TOTP fixture for fed-officer in infra/compose/realm-dev.json and web/e2e/support/stack.ts.
+  '''GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ''',
+]
+
+[[rules.allowlists]]
+description = "Public RFC 6238 dev/E2E TOTP test vector in dev-only fixtures (SEC-08)"
+condition = "AND"
+paths = [
+  '''^(infra/compose/realm-dev\.json|web/e2e/support/stack\.ts|tools/smoke\.mjs)$''',
+]
+regexes = [
+  '''GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ''',
 ]

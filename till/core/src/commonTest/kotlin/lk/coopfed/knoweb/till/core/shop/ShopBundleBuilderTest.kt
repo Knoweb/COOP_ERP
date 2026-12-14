@@ -3,6 +3,7 @@ package lk.coopfed.knoweb.till.core.shop
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 import kotlin.time.Instant
@@ -11,9 +12,12 @@ import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
 import lk.coopfed.knoweb.till.core.CountingIds
 import lk.coopfed.knoweb.till.core.FixedClock
 import lk.coopfed.knoweb.till.core.InMemoryStore
@@ -504,5 +508,115 @@ class ShopBundleBuilderTest {
 
         // Sequence number must not have been consumed
         assertEquals(2L, store.maxOutboxSeq())
+    }
+
+    @Test
+    fun grnBundleIncludesExpiryMrpExpectedQtyAndDirectDropMetadata() {
+        val input = GrnOperationInput(
+            deliveryNoteNo = "DN-LOCAL-88",
+            supplierRef = "SUP-WAYAMBA-01",
+            lines = listOf(
+                GrnLineInput(
+                    skuId = "0190f0de-0000-7000-8000-000000000101",
+                    batchNo = "B-DEC-01",
+                    uomCode = "EA",
+                    expectedQty = Qty.of(12),
+                    receivedQty = Qty.of(10),
+                    damagedQty = Qty.of(1),
+                    unitCost = Money.parse("120.00"),
+                    expiryDate = LocalDate(2027, 6, 30),
+                    printedMrp = Money.parse("145.00"),
+                ),
+            ),
+        )
+
+        val bundle = ShopBundleBuilder.buildGrnBundle(
+            device = device,
+            operatorUserId = operatorUserId,
+            businessDate = businessDate,
+            clockReading = clockReading,
+            zone = zone,
+            input = input,
+            docNumber = 7L,
+            deviceSeq = 15L,
+            ids = ids,
+        )
+
+        assertEquals(LocalDate(2027, 6, 30), bundle.lines[0].expiryDate)
+        assertEquals(Money.parse("145.00"), bundle.lines[0].printedMrp)
+
+        val eventJson = Json.parseToJsonElement(bundle.outboxEntry.json).jsonObject
+        val payload = eventJson["payload"]!!.jsonObject
+        val grnMeta = payload["grn"]!!.jsonObject
+        assertEquals("DN-LOCAL-88", grnMeta["delivery_note_no"]?.jsonPrimitive?.content)
+        assertEquals("SUP-WAYAMBA-01", grnMeta["supplier_ref"]?.jsonPrimitive?.content)
+
+        val lineJson = payload["lines"]!!.jsonArray[0].jsonObject
+        assertEquals("B-DEC-01", lineJson["batch_no"]?.jsonPrimitive?.content)
+        assertEquals("12.000", lineJson["expected_qty"]?.jsonPrimitive?.content)
+        assertEquals("10.000", lineJson["received_qty"]?.jsonPrimitive?.content)
+        assertEquals("1.000", lineJson["damaged_qty"]?.jsonPrimitive?.content)
+        assertEquals("2027-06-30", lineJson["expiry_date"]?.jsonPrimitive?.content)
+        assertEquals("145.00", lineJson["printed_mrp"]?.jsonPrimitive?.content)
+    }
+
+    @Test
+    fun grnRejectsDamagedGreaterThanReceivedAndNonUuidReferences() {
+        val damagedExceeds = GrnOperationInput(
+            lines = listOf(
+                GrnLineInput(
+                    skuId = "0190f0de-0000-7000-8000-000000000101",
+                    uomCode = "EA",
+                    receivedQty = Qty.of(3),
+                    damagedQty = Qty.of(4),
+                ),
+            ),
+        )
+        assertFailsWith<IllegalArgumentException> {
+            ShopBundleBuilder.buildGrnBundle(device, operatorUserId, businessDate, clockReading, zone, damagedExceeds, 1L, 1L)
+        }
+
+        val badSupplierUuid = GrnOperationInput(
+            supplierId = "SUPP-TEXT-123",
+            lines = listOf(
+                GrnLineInput(
+                    skuId = "0190f0de-0000-7000-8000-000000000101",
+                    uomCode = "EA",
+                    receivedQty = Qty.of(2),
+                ),
+            ),
+        )
+        assertFailsWith<IllegalArgumentException> {
+            ShopBundleBuilder.buildGrnBundle(device, operatorUserId, businessDate, clockReading, zone, badSupplierUuid, 1L, 1L)
+        }
+    }
+
+    @Test
+    fun grnCalculationsClassifyAllDiscrepanciesAndReviewSummary() {
+        val matchLine = GrnLineInput("sku-1", uomCode = "EA", expectedQty = Qty.of(10), receivedQty = Qty.of(10), unitCost = Money.parse("100.00"))
+        val shortLine = GrnLineInput("sku-2", uomCode = "EA", expectedQty = Qty.of(10), receivedQty = Qty.of(8), unitCost = Money.parse("50.00"))
+        val overLine = GrnLineInput("sku-3", uomCode = "EA", expectedQty = Qty.of(5), receivedQty = Qty.of(7), unitCost = Money.parse("20.00"))
+        val damagedLine = GrnLineInput("sku-4", uomCode = "EA", expectedQty = Qty.of(6), receivedQty = Qty.of(6), damagedQty = Qty.of(2), unitCost = Money.parse("30.00"))
+        val mixedLine = GrnLineInput("sku-5", uomCode = "EA", expectedQty = Qty.of(10), receivedQty = Qty.of(9), damagedQty = Qty.of(1), unitCost = Money.parse("10.00"))
+
+        assertEquals(GrnDiscrepancyKind.MATCH, GrnCalculations.lineDiscrepancy(matchLine).kind)
+        assertEquals(GrnDiscrepancyKind.SHORT, GrnCalculations.lineDiscrepancy(shortLine).kind)
+        assertEquals(Qty.parse("-2.000"), GrnCalculations.lineDiscrepancy(shortLine).varianceQty)
+        assertEquals(GrnDiscrepancyKind.OVER, GrnCalculations.lineDiscrepancy(overLine).kind)
+        assertEquals(Qty.of(4), GrnCalculations.lineDiscrepancy(damagedLine).goodQty)
+        assertEquals(GrnDiscrepancyKind.DAMAGED, GrnCalculations.lineDiscrepancy(damagedLine).kind)
+        assertEquals(GrnDiscrepancyKind.MIXED, GrnCalculations.lineDiscrepancy(mixedLine).kind)
+
+        val summary = GrnCalculations.reviewSummary(listOf(matchLine, shortLine, damagedLine))
+        assertEquals(3, summary.lineCount)
+        assertEquals(Qty.of(26), summary.totalExpectedQty)
+        assertEquals(Qty.of(24), summary.totalReceivedQty)
+        assertEquals(Qty.of(22), summary.totalGoodQty)
+        assertEquals(Qty.of(2), summary.totalDamagedQty)
+        assertEquals(2, summary.discrepancyLineCount)
+        assertEquals(GrnDiscrepancyKind.MIXED, summary.overallDiscrepancy)
+        assertEquals(Money.parse("1580.00"), summary.totalNetCost)
+        assertTrue(GrnCalculations.isValidUuid("0190f0de-0000-7000-8000-000000000555"))
+        assertFalse(GrnCalculations.isValidUuid("DN-123"))
     }
 }

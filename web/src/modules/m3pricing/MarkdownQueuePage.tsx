@@ -62,7 +62,7 @@ export function MarkdownQueuePage() {
   const idempotencyKey = useIdempotencyKey();
   const today = businessToday();
 
-  const [locationId, setLocationId] = useState<string>("");
+  const [locationId, setLocationId] = useState<string>(() => scope.locationId ?? "");
   const [reasonFilter, setReasonFilter] = useState<ReasonFilter>("ALL");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("ACTIVE");
   const [searchQuery, setSearchQuery] = useState("");
@@ -112,7 +112,8 @@ export function MarkdownQueuePage() {
   });
 
   const evaluateMutation = useMutation({
-    mutationFn: () => api.evaluateExpirySlowMovingDiscounts(locationId, idempotencyKey.current()),
+    mutationFn: (targetLocationId?: string) =>
+      api.evaluateExpirySlowMovingDiscounts(targetLocationId || locationId, idempotencyKey.current()),
     onSuccess: (result) => {
       idempotencyKey.next();
       queryClient.invalidateQueries({ queryKey: ["pricing", "markdowns"] });
@@ -382,7 +383,7 @@ export function MarkdownQueuePage() {
                   type="button"
                   className="btn btn--primary pricing-markdown-btn-evaluate"
                   disabled={!locationId || evaluateMutation.isPending}
-                  onClick={() => evaluateMutation.mutate()}
+                  onClick={() => evaluateMutation.mutate(locationId)}
                 >
                   <svg
                     className={`pricing-markdown-btn-icon ${evaluateMutation.isPending ? "pricing-markdown-spin" : ""}`}

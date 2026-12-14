@@ -10,6 +10,7 @@ import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import lk.coopfed.knoweb.till.core.model.CashMovementRecord
+import lk.coopfed.knoweb.till.core.model.CustomerPaymentRecord
 import lk.coopfed.knoweb.till.core.model.DeviceIdentity
 import lk.coopfed.knoweb.till.core.model.IssuedReceipt
 import lk.coopfed.knoweb.till.core.model.OutboxEntry
@@ -136,6 +137,36 @@ object Facts {
         put("content_hash", receipt.contentHash)
     }
 
+    /**
+     * The customer_payment.issued.v1 payload for a till khata repayment (27A section 7.3, CPR).
+     * Never carries customer name, phone, or NIC so the central sync gateway never quarantines it.
+     */
+    fun customerPaymentPayload(
+        device: DeviceIdentity,
+        payment: CustomerPaymentRecord,
+        cprSeriesId: String,
+    ): JsonObject = buildJsonObject {
+        put("document", buildJsonObject {
+            put("document_id", payment.documentId)
+            put("doc_type_code", "CPR")
+            put("series_id", cprSeriesId)
+            put("doc_number", payment.docNumber)
+            put("doc_number_display", payment.docNumberDisplay)
+            put("location_id", device.locationId)
+            put("till_position_id", device.tillPositionId)
+            put("device_id", device.deviceId)
+            put("business_date", payment.businessDate.toString())
+            put("operator_user_id", payment.operatorUserId)
+        })
+        put("payment", buildJsonObject {
+            put("customer_account_id", payment.accountId)
+            put("method", payment.method)
+            put("amount", payment.amount.plain())
+            payment.reference?.takeIf { it.isNotBlank() }?.let { put("reference", it) }
+            put("allocation_mode", "OLDEST_FIRST")
+        })
+    }
+
     /** The audit type a till records when wrong PINs lock it (kernel seed audit-event-types.yaml, offline_capturable). */
     const val PIN_LOCKOUT_AUDIT = "TILL_PIN_LOCKOUT"
     const val PIN_LOCKOUT_EVENT = "audit.till_pin_lockout.v1"
@@ -217,6 +248,26 @@ object Facts {
             put("line_count", lineCount)
         })
         put("after_state", buildJsonObject { put("status", "ABANDONED") })
+    }
+
+    /** Mode switch between Sales and Shop Management (doc 26 §3.7). */
+    const val MODE_SWITCH_SHOP_MGMT_AUDIT = "MODE_SWITCH_SHOP_MGMT"
+    const val MODE_SWITCH_SHOP_MGMT_EVENT = "audit.mode_switch.v1"
+
+    fun modeSwitch(
+        device: DeviceIdentity,
+        fromMode: String,
+        toMode: String,
+        operatorUserId: String,
+    ): JsonObject = buildJsonObject {
+        put("event_type_code", MODE_SWITCH_SHOP_MGMT_AUDIT)
+        put("subject_table", "till_position")
+        put("subject_id", device.tillPositionId)
+        put("till_position_id", device.tillPositionId)
+        put("reason_code", "MODE_SWITCH")
+        put("actor_user_id", operatorUserId)
+        put("before_state", buildJsonObject { put("mode", fromMode) })
+        put("after_state", buildJsonObject { put("mode", toMode) })
     }
 
     /** The TillEvent envelope (sync.yaml TillEvent) around a payload. */

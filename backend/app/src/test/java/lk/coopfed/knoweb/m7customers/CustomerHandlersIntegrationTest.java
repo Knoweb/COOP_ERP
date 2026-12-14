@@ -13,11 +13,13 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Random;
 import java.util.UUID;
 import lk.coopfed.knoweb.kernel.api.DomainEvent;
 import lk.coopfed.knoweb.kernel.api.Handles;
+import lk.coopfed.knoweb.kernel.api.Messages;
 import lk.coopfed.knoweb.kernel.api.ProblemException;
 import lk.coopfed.knoweb.m7customers.api.AccountCharged;
 import lk.coopfed.knoweb.m7customers.api.AccountOpened;
@@ -88,6 +90,9 @@ class CustomerHandlersIntegrationTest extends PostgresIntegrationTest {
 
     @Autowired
     AccountQueries accounts;
+
+    @Autowired
+    Messages messages;
 
     @BeforeEach
     void arrange() {
@@ -335,6 +340,9 @@ class CustomerHandlersIntegrationTest extends PostgresIntegrationTest {
 
         assertThatThrownBy(() -> open.handle(new OpenAccount(a, new BigDecimal("10000"), null, null, null), office()))
                 .hasMessageContaining("m7.account.nic_required");
+        assertThat(messages.t("m7.account.nic_required", Locale.ENGLISH))
+                .isEqualTo("A credit limit needs the customer’s NIC number")
+                .doesNotContain("â€™");
         kernel.reset();
 
         UUID accountId = open.handle(new OpenAccount(a, new BigDecimal("10000"), null, null, "190000000001"), office());

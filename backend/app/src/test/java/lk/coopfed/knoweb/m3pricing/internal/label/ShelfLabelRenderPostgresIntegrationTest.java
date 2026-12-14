@@ -82,6 +82,25 @@ class ShelfLabelRenderPostgresIntegrationTest extends PostgresIntegrationTest {
     }
 
     @Test
+    void theDefaultTemplatePrintsInSinhalaWithoutMojibake() throws IOException {
+        Locale language = Locale.forLanguageTag("si");
+        var data = model.model(
+                List.of(new LabelPrintModel.Item(
+                        "RICE-01", "සම්බා සහල්", "சம்பா அரிசி", "Samba rice", new BigDecimal("215.00"), "EA", true)),
+                language);
+
+        String text = renderText(data, language);
+
+        assertThat(text)
+                .contains("RICE-01")
+                .contains("සම්බා සහල්")
+                .contains("මිල")
+                .contains("ඒකකය")
+                .doesNotContain("à¶")
+                .doesNotContain("à·");
+    }
+
+    @Test
     void anAllRefusedJobPrintsTheEmptyResultMessage() throws IOException {
         String text = renderText(model.model(List.of(), Locale.ENGLISH), Locale.ENGLISH);
 

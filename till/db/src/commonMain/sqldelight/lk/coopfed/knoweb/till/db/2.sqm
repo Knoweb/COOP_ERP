@@ -1,0 +1,13 @@
+-- Migration from v2 to v3: Add local customer_payments ledger table for khata CPR repayments (TILL-SELL-08).
+
+CREATE TABLE customer_payments (
+    document_id TEXT NOT NULL PRIMARY KEY,
+    session_id TEXT NOT NULL,
+    account_id TEXT NOT NULL,
+    customer_id TEXT NOT NULL,
+    doc_number INTEGER NOT NULL UNIQUE,
+    json TEXT NOT NULL
+);
+
+CREATE INDEX customer_payments_session ON customer_payments(session_id);
+CREATE INDEX customer_payments_account ON customer_payments(account_id);

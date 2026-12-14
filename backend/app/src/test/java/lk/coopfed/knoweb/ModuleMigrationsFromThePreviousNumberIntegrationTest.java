@@ -200,11 +200,12 @@ class ModuleMigrationsFromThePreviousNumberIntegrationTest extends PostgresInteg
                 .containsEntry("m1security", 21)
                 .containsEntry("m2catalogue", 14)
                 .containsEntry("m3pricing", 11)
-                .containsEntry("m5inventory", 21)
+                .containsEntry("m5inventory", 22)
                 // Wave 3 (M7M8M9-04): m7customers V0005 replaces the re-key functions in place.
                 // PGL-M3-01: m7customers V0006 adds regional registration & centralized loyalty.
                 // PGL-M3-03: m7customers V0007 adds loyalty rewards & insurance.
-                .containsEntry("m7customers", 7)
+                // W5-09: m7customers V0008 restricts insurance claim RLS to OWN society.
+                .containsEntry("m7customers", 8)
                 .containsEntry("m8reporting", 11);
 
         // What the new numbers leave in place, read from the catalogue.
@@ -258,7 +259,14 @@ class ModuleMigrationsFromThePreviousNumberIntegrationTest extends PostgresInteg
         // PRC-10: m4trading V0014 (order adjustments).
         // CAT-12: m4trading V0015 (inter-entity receivable opening balances).
         // ORD-10: m4trading V0016 (discrepancy photos).
-        assertThat(after).containsEntry("m4trading", 16);
+        // M4-12: m4trading V0017 (offline direct-drop metadata and source check).
+        assertThat(after).containsEntry("m4trading", 17);
+        assertThat(admin.queryForObject(
+                        "select count(*) from information_schema.columns"
+                                + " where table_schema = 'trading' and table_name = 'doc_grn'"
+                                + " and column_name in ('delivery_note_no', 'supplier_ref', 'offline_flags')",
+                        Integer.class))
+                .isEqualTo(3);
         assertThat(admin.queryForObject(
                         "select with_check from pg_policies where schemaname = 'trading'"
                                 + " and tablename = 'doc_grn_line' and policyname = 'document_write'",
@@ -480,7 +488,7 @@ class ModuleMigrationsFromThePreviousNumberIntegrationTest extends PostgresInteg
 
     /** M9's V0006 over the demo server's rows: the new posting key, the closed door, the definer function. */
     private static void assertWhatM9sV0006LeavesInPlace(JdbcTemplate admin, Map<String, Integer> after) {
-        assertThat(after).containsEntry("m9integration", 12);
+        assertThat(after).containsEntry("m9integration", 13);
         assertThat(admin.queryForObject(
                         "select relforcerowsecurity from pg_class where oid = 'integration.hr_employee'::regclass",
                         Boolean.class))

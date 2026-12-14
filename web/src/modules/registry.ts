@@ -6,6 +6,7 @@
 // The order of this list is the order of the navigation.
 
 import type { ModuleDefinition } from "../shell/modules/ModuleDefinition";
+import { resolveConfig } from "../shell/runtimeConfig";
 import { helloModule } from "./hello/module";
 import { pricingModule } from "./m3pricing/module";
 import { partyModule } from "./m1party/module";
@@ -32,3 +33,17 @@ export const MODULES: ModuleDefinition[] = [
   integrationModule,
   // new-module:entry (make new-module adds a line above this one; keep the comment)
 ];
+
+/**
+ * Returns the active modules for the current deployment profile.
+ * When in production profile (profile=prod or hideHello=true), the hello sample module is excluded.
+ */
+export function activeModules(
+  modules: ModuleDefinition[] = MODULES,
+  config: { profile?: string; hideHello?: boolean } = resolveConfig()
+): ModuleDefinition[] {
+  if (config.hideHello === true || config.profile === "prod" || config.profile === "production") {
+    return modules.filter((m) => m.id !== "hello");
+  }
+  return modules;
+}

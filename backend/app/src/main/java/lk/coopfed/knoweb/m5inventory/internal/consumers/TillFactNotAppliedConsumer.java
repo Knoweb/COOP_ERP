@@ -1,21 +1,17 @@
 package lk.coopfed.knoweb.m5inventory.internal.consumers;
 
 import com.fasterxml.jackson.databind.JsonNode;
-import lk.coopfed.knoweb.kernel.api.EventConsumer;
 import lk.coopfed.knoweb.kernel.api.Handles;
 import lk.coopfed.knoweb.kernel.api.ScopeContext;
 import org.springframework.stereotype.Component;
 
 /**
- * The till's stock bundles M5 has no hook for yet (wave 2, M5-04; the kernel's sync gateway accepts
- * them: EventApplier.BUNDLE_TYPES): {@code count.recorded.v1}, {@code writeoff.requested.v1},
- * {@code repack.executed.v1} and {@code transfer.issued.v1}. Each is handed to {@link
- * RecordTillFactNotAppliedHandler}, which flags it, until its own hook replaces this consumer's
- * entry for that type.
+ * Fallback consumer for till facts M5 has no dedicated hook for yet (wave 2, M5-04; AGENTS.md:
+ * "never reject a fact uploaded by a till for a business reason; apply it and flag it").
  *
- * <p>Three of the types are also M5's own central events ({@code repack.executed.v1}, {@code
- * transfer.issued.v1}, {@code writeoff.requested.v1}): a fact a till uploaded carries its device on
- * the scope (K-08), an event central published does not, and only the till's is flagged.
+ * <p>The till's {@code count.recorded.v1}, {@code writeoff.requested.v1}, {@code repack.executed.v1}
+ * and {@code transfer.issued.v1} bundles each have their dedicated hooks in {@link CountBundleConsumer},
+ * {@link WriteOffBundleConsumer}, {@link RepackBundleConsumer}, and {@link TransferBundleConsumer} (TILL-SHOP-03).
  */
 @Component
 class TillFactNotAppliedConsumer {
@@ -33,27 +29,23 @@ class TillFactNotAppliedConsumer {
     static final String REPACK_EXECUTED = "repack.executed.v1";
     static final String TRANSFER_ISSUED = "transfer.issued.v1";
 
-    @EventConsumer(types = COUNT_RECORDED, consumer = CONSUMER)
     public void onCountRecorded(JsonNode payload, ScopeContext scope) {
         flag(COUNT_RECORDED, payload, scope);
     }
 
-    @EventConsumer(types = WRITEOFF_REQUESTED, consumer = CONSUMER)
     public void onWriteOffRequested(JsonNode payload, ScopeContext scope) {
         flag(WRITEOFF_REQUESTED, payload, scope);
     }
 
-    @EventConsumer(types = REPACK_EXECUTED, consumer = CONSUMER)
     public void onRepackExecuted(JsonNode payload, ScopeContext scope) {
         flag(REPACK_EXECUTED, payload, scope);
     }
 
-    @EventConsumer(types = TRANSFER_ISSUED, consumer = CONSUMER)
     public void onTransferIssued(JsonNode payload, ScopeContext scope) {
         flag(TRANSFER_ISSUED, payload, scope);
     }
 
-    private void flag(String factType, JsonNode payload, ScopeContext scope) {
+    public void flag(String factType, JsonNode payload, ScopeContext scope) {
         if (scope == null || scope.deviceId() == null) {
             return;
         }

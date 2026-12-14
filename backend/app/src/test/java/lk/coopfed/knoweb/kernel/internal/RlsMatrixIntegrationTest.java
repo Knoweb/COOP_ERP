@@ -422,6 +422,26 @@ class RlsMatrixIntegrationTest extends PostgresIntegrationTest {
                     "no fed_view or ext_view (PGL-M3-01): permitted branch locations are the society's",
                     RlsMatrixIntegrationTest::onlyTheOwnerReads),
             new Departure(
+                    "customers.loyalty_insurance_claim",
+                    "no fed_view or ext_view (W5-09): insurance claims are strictly scoped to OWN society",
+                    RlsMatrixIntegrationTest::onlyTheOwnerReads),
+            new Departure(
+                    "integration.hr_employee",
+                    "no fed_view or ext_view (W5-10): employee records are strictly scoped to OWN entity",
+                    RlsMatrixIntegrationTest::onlyTheOwnerReads),
+            new Departure(
+                    "integration.attendance_record",
+                    "no fed_view or ext_view (W5-10): attendance records are strictly scoped to OWN entity",
+                    RlsMatrixIntegrationTest::onlyTheOwnerReads),
+            new Departure(
+                    "integration.overtime_calculation",
+                    "no fed_view or ext_view (W5-10): overtime calculations are strictly scoped to OWN entity",
+                    RlsMatrixIntegrationTest::onlyTheOwnerReads),
+            new Departure(
+                    "integration.payroll_contribution",
+                    "no fed_view or ext_view (W5-10): payroll contributions are strictly scoped to OWN entity",
+                    RlsMatrixIntegrationTest::onlyTheOwnerReads),
+            new Departure(
                     "integration.notification_contact",
                     "own_* only (m9integration V0003, fed_view dropped by V0006; wave 2, M9-06 and"
                             + " 2026-10-06-wave2-member-identity-visibility.md (1)): an address is personal data"

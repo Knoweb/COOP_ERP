@@ -70,7 +70,7 @@
 			not path /actuator/health /actuator/health/*
 		}
 		respond @private 404
-		reverse_proxy backend:8080
+		reverse_proxy {$BACKEND_HOST:backend}:8080
 	}
 
 	# Keycloak (wave 2, D-3 and D-4). Its public surface is the coop realm and the theme files, an
@@ -99,7 +99,7 @@
 			respond @kcClosed 404
 			respond @kcAction 404
 			respond @kcAuthPost 404
-			reverse_proxy @kcOpen keycloak:8080
+			reverse_proxy @kcOpen {$KEYCLOAK_HOST:keycloak}:8080
 			respond 404
 		}
 	}
@@ -107,7 +107,7 @@
 	# Mailpit serves under /mail itself (MP_WEBROOT) and asks for its own password (MP_UI_AUTH).
 	redir /mail /mail/
 	handle /mail/* {
-		reverse_proxy mailpit:8025
+		reverse_proxy {$MAILPIT_HOST:mailpit}:8025
 	}
 
 	# Pre-signed object URLs (attachments, printed PDFs). The backend signs them for PUBLIC_URL
@@ -115,7 +115,7 @@
 	# on unchanged, so the signature MinIO checks is the one the backend made.
 	@objects path /attachments/* /images/* /packages/*
 	handle @objects {
-		reverse_proxy minio:9000
+		reverse_proxy {$MINIO_HOST:minio}:9000
 	}
 
 	# Everything else is the single-page application: a file when there is one, index.html

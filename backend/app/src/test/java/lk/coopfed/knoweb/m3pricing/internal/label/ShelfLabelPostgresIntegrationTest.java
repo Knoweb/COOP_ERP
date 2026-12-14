@@ -13,6 +13,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Stream;
 import lk.coopfed.knoweb.kernel.api.A4Renderer;
 import lk.coopfed.knoweb.kernel.api.DomainEvent;
 import lk.coopfed.knoweb.kernel.api.Ids;
@@ -89,6 +90,9 @@ class ShelfLabelPostgresIntegrationTest extends PostgresIntegrationTest {
 
     @Autowired
     JdbcConfigRegistry config;
+
+    @Autowired
+    LabelPrintModel printModel;
 
     private final UUID rice = Ids.next();
     private final UUID sugar = Ids.next();
@@ -271,6 +275,51 @@ class ShelfLabelPostgresIntegrationTest extends PostgresIntegrationTest {
 
         assertThat(kernel.committedAudit()).isEmpty();
         assertThat(kernel.committedEvents()).isEmpty();
+    }
+
+    @Test
+    void shelfLabelModelRendersValidMultilingualTextWithoutMojibake() {
+        LabelPrintModel.Item item = new LabelPrintModel.Item(
+                "SKU-YYM4C48D",
+                "නාඩු සහල් 5kg",
+                "நாடு அரிசி 5kg",
+                "Nadu rice 5kg",
+                new BigDecimal("1050.00"),
+                "EA",
+                true);
+
+        // Sinhala (BUG 02 regression check)
+        Locale si = Locale.forLanguageTag("si");
+        Map<String, Object> siData = printModel.model(List.of(item), si);
+        assertThat(siData.get("priceLabel")).isEqualTo("මිල");
+        assertThat(siData.get("unitLabel")).isEqualTo("ඒකකය");
+        assertThat(siData.get("empty"))
+                .isEqualTo("මුද්‍රණයට සුදුසු රාක්ක ලේබල නොමැත; ප්‍රතික්ෂේපිත අයිතම කාර්ය ප්‍රතිඵලයේ බලන්න");
+        @SuppressWarnings("unchecked")
+        List<Map<String, String>> siLabels = (List<Map<String, String>>) siData.get("labels");
+        assertThat(siLabels.get(0).get("mrpNote")).isEqualTo("ඇසුරුමේ මුද්‍රිත MRP අගයට වඩා වැඩි මුදලක් අය නොකරන්න");
+
+        // Tamil
+        Locale ta = Locale.forLanguageTag("ta");
+        Map<String, Object> taData = printModel.model(List.of(item), ta);
+        assertThat(taData.get("priceLabel")).isEqualTo("விலை");
+        assertThat(taData.get("unitLabel")).isEqualTo("அலகு");
+        assertThat(taData.get("empty"))
+                .isEqualTo(
+                        "அச்சிடத் தகுதியான அலமாரிச் சீட்டுகள் இல்லை; மறுக்கப்பட்ட பொருட்களைப் பணி முடிவில் பார்க்கவும்");
+        @SuppressWarnings("unchecked")
+        List<Map<String, String>> taLabels = (List<Map<String, String>>) taData.get("labels");
+        assertThat(taLabels.get(0).get("mrpNote"))
+                .isEqualTo("பொதியில் அச்சிடப்பட்ட MRP ஐ விட அதிகமாக வசூலிக்க வேண்டாம்");
+
+        // Verify no mojibake sequence anywhere
+        Stream.of(siData, taData).forEach(data -> {
+            assertThat(data.toString())
+                    .doesNotContain("à¶")
+                    .doesNotContain("à·")
+                    .doesNotContain("à®")
+                    .doesNotContain("â€™");
+        });
     }
 
     private static ScopeContext own(UUID entity) {

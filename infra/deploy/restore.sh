@@ -30,22 +30,32 @@ set -euo pipefail
 # shellcheck source=lib.sh
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib.sh"
 
-STAMP="" USE_CURRENT=0
+STAMP="" USE_CURRENT=0 AGE_IDENTITY=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --use-current-image) USE_CURRENT=1 ;;
-    -*) fail "usage: restore.sh <stamp> [--use-current-image]" ;;
+    --identity) shift; AGE_IDENTITY="${1:-}" ;;
+    -*) fail "usage: restore.sh <stamp> [--use-current-image] [--identity <age-key-file>]" ;;
     *) STAMP="$1" ;;
   esac
   shift
 done
-[ -n "$STAMP" ] || fail "usage: restore.sh <stamp> [--use-current-image]   (the stamps: ls $APP_DIR/backups)"
+[ -n "$STAMP" ] || fail "usage: restore.sh <stamp> [--use-current-image] [--identity <age-key-file>]   (the stamps: ls $APP_DIR/backups)"
 [ -f "$APP_DIR/.env" ] || fail "$APP_DIR/.env is missing: a restore needs the .env the backup was made with"
 
 B="$APP_DIR/backups"
+ENCRYPTED=0
 for db in coop_erp keycloak; do
-  [ -s "$B/$db-$STAMP.dump" ] || fail "$B/$db-$STAMP.dump is missing or empty"
+  if [ -s "$B/$db-$STAMP.dump.age" ]; then
+    ENCRYPTED=1
+  elif [ ! -s "$B/$db-$STAMP.dump" ]; then
+    fail "$B/$db-$STAMP.dump (or .dump.age) is missing or empty"
+  fi
 done
+if [ "$ENCRYPTED" -eq 1 ]; then
+  [ -n "$AGE_IDENTITY" ] || AGE_IDENTITY="$(env_get BACKUP_AGE_IDENTITY)"
+  [ -n "$AGE_IDENTITY" ] && [ -f "$AGE_IDENTITY" ] || fail "Encrypted backup requires --identity <age-key-file> or BACKUP_AGE_IDENTITY"
+fi
 TAG="$(cat "$B/$STAMP.tag" 2>/dev/null | tr -d '\r' || true)"
 if [ -z "$TAG" ]; then
   [ "$USE_CURRENT" -eq 1 ] || fail "$B/$STAMP.tag is missing: which version made this dump is unknown.
@@ -76,11 +86,16 @@ compose stop backend keycloak pgbouncer
 # keycloak (02-keycloak.sh). template1 carries the ICU locale initdb was given.
 for pair in coop_erp:coop_migrator keycloak:keycloak; do
   db="${pair%%:*}"; owner="${pair##*:}"
-  say "Restoring $db from $db-$STAMP.dump"
+  say "Restoring $db from $db-$STAMP"
   compose exec -T postgres dropdb -U postgres --if-exists --force "$db"
   compose exec -T postgres createdb -U postgres -O "$owner" "$db"
-  compose exec -T postgres pg_restore -U postgres -d "$db" --single-transaction --exit-on-error \
-    < "$B/$db-$STAMP.dump"
+  if [ -s "$B/$db-$STAMP.dump.age" ]; then
+    age -d -i "$AGE_IDENTITY" "$B/$db-$STAMP.dump.age" | \
+      compose exec -T postgres pg_restore -U postgres -d "$db" --single-transaction --exit-on-error
+  else
+    compose exec -T postgres pg_restore -U postgres -d "$db" --single-transaction --exit-on-error \
+      < "$B/$db-$STAMP.dump"
+  fi
 done
 
 if [ -d "$B/objects" ]; then

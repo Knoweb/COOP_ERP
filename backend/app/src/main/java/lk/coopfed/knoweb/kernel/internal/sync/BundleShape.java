@@ -66,6 +66,17 @@ final class BundleShape {
 
     private static final List<String> TENDER_UUIDS = List.of("customer_account_id");
 
+    private static final List<String> HISTORY_UUIDS = List.of("history_id", "actor_user_id", "device_id");
+
+    private static final List<String> ATTACHMENT_UUIDS = List.of("attachment_id", "captured_by", "device_id");
+
+    private static final List<String> LINK_UUIDS = List.of("from_document_id", "to_document_id", "created_by");
+
+    private static final Set<String> LINK_TYPES =
+            Set.of("REVERSES", "CREDITS", "DEBITS", "ADJUSTS", "SETTLES", "DISPUTES", "SUPERSEDES");
+
+    private static final Set<String> ATTACHMENT_STATUSES = Set.of("PENDING", "COMPLETE", "FAILED");
+
     private BundleShape() {}
 
     /** What is wrong with the bundle's payload, or null when it has the shape. */
@@ -93,7 +104,22 @@ final class BundleShape {
             return "payload." + wrong;
         }
         String lines = lines(payload.get("lines"));
-        return lines != null ? lines : tenders(present(payload, "tenders"));
+        if (lines != null) {
+            return lines;
+        }
+        String tenders = tenders(present(payload, "tenders"));
+        if (tenders != null) {
+            return tenders;
+        }
+        String history = stateHistory(present(payload, "state_history"));
+        if (history != null) {
+            return history;
+        }
+        String links = links(present(payload, "links"));
+        if (links != null) {
+            return links;
+        }
+        return attachments(present(payload, "attachments"));
     }
 
     private static String lines(JsonNode lines) {
@@ -160,5 +186,103 @@ final class BundleShape {
     /** A JSON integer (not text) from 1 to the largest int: what the till writes, and what M6 stores. */
     private static boolean positiveInteger(JsonNode value) {
         return value != null && value.isIntegralNumber() && value.canConvertToInt() && value.asInt() >= 1;
+    }
+
+    private static String stateHistory(JsonNode history) {
+        if (history == null) {
+            return null;
+        }
+        if (!history.isArray()) {
+            return "payload.state_history is not a list";
+        }
+        for (int i = 0; i < history.size(); i++) {
+            JsonNode row = history.get(i);
+            if (!row.isObject()) {
+                return "state_history[" + i + "] is not an object";
+            }
+            JsonNode toStatus = present(row, "to_status");
+            if (toStatus == null || !toStatus.isTextual() || toStatus.asText().isBlank()) {
+                return "state_history[" + i + "] has no to_status";
+            }
+            String wrong = firstNot(row, HISTORY_UUIDS, DevicePayloadCheck::isUuid, "a UUID");
+            if (wrong != null) {
+                return "state_history[" + i + "]: " + wrong;
+            }
+            JsonNode occurredAt = present(row, "occurred_at");
+            if (occurredAt != null && !DevicePayloadCheck.isInstant(occurredAt)) {
+                return "state_history[" + i + "]: occurred_at is not an instant";
+            }
+        }
+        return null;
+    }
+
+    private static String links(JsonNode links) {
+        if (links == null) {
+            return null;
+        }
+        if (!links.isArray()) {
+            return "payload.links is not a list";
+        }
+        for (int i = 0; i < links.size(); i++) {
+            JsonNode link = links.get(i);
+            if (!link.isObject()) {
+                return "links[" + i + "] is not an object";
+            }
+            if (!DevicePayloadCheck.isUuid(present(link, "to_document_id"))) {
+                return "links[" + i + "]: to_document_id is missing or not a UUID";
+            }
+            JsonNode type = present(link, "link_type");
+            if (type == null || !type.isTextual() || !LINK_TYPES.contains(type.asText())) {
+                return "links[" + i + "]: link_type is missing or invalid";
+            }
+            String wrong = firstNot(link, LINK_UUIDS, DevicePayloadCheck::isUuid, "a UUID");
+            if (wrong != null) {
+                return "links[" + i + "]: " + wrong;
+            }
+            JsonNode amount = present(link, "amount");
+            if (amount != null && !DevicePayloadCheck.isDecimalText(amount)) {
+                return "links[" + i + "]: amount is not a decimal written as text";
+            }
+            JsonNode createdAt = present(link, "created_at");
+            if (createdAt != null && !DevicePayloadCheck.isInstant(createdAt)) {
+                return "links[" + i + "]: created_at is not an instant";
+            }
+        }
+        return null;
+    }
+
+    private static String attachments(JsonNode attachments) {
+        if (attachments == null) {
+            return null;
+        }
+        if (!attachments.isArray()) {
+            return "payload.attachments is not a list";
+        }
+        for (int i = 0; i < attachments.size(); i++) {
+            JsonNode att = attachments.get(i);
+            if (!att.isObject()) {
+                return "attachments[" + i + "] is not an object";
+            }
+            if (!DevicePayloadCheck.isUuid(present(att, "attachment_id"))) {
+                return "attachments[" + i + "]: attachment_id is missing or not a UUID";
+            }
+            String wrong = firstNot(att, ATTACHMENT_UUIDS, DevicePayloadCheck::isUuid, "a UUID");
+            if (wrong != null) {
+                return "attachments[" + i + "]: " + wrong;
+            }
+            JsonNode capturedAt = present(att, "captured_at");
+            if (capturedAt != null && !DevicePayloadCheck.isInstant(capturedAt)) {
+                return "attachments[" + i + "]: captured_at is not an instant";
+            }
+            JsonNode expiresAt = present(att, "upload_expires_at");
+            if (expiresAt != null && !DevicePayloadCheck.isInstant(expiresAt)) {
+                return "attachments[" + i + "]: upload_expires_at is not an instant";
+            }
+            JsonNode status = present(att, "status");
+            if (status != null && (!status.isTextual() || !ATTACHMENT_STATUSES.contains(status.asText()))) {
+                return "attachments[" + i + "]: status is invalid";
+            }
+        }
+        return null;
     }
 }

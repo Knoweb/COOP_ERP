@@ -1,6 +1,7 @@
 import { useEffect, type ReactNode } from "react";
 import { hasAuthParams, useAuth } from "react-oidc-context";
 import { useT } from "../i18n/useT";
+import coopLogo from "../logo.png";
 import type { LoginState } from "./oidc";
 
 /**
@@ -30,11 +31,27 @@ export function RequireLogin({ children }: { children: ReactNode }) {
     // and offer the one thing that can help. Never loop back to the login page by itself.
     return (
       <main className="auth-screen" role="alert">
-        <h1>{t("shell.auth.failed").text}</h1>
-        <p>{auth.error.message}</p>
-        <button type="button" onClick={() => void auth.signinRedirect()}>
-          {t("shell.auth.try_again").text}
-        </button>
+        <section className="auth-screen__card auth-screen__card--error">
+          <div className="auth-screen__accent" aria-hidden="true" />
+          <div className="auth-screen__body">
+            <div className="auth-screen__logo-wrap">
+              <img src={coopLogo} alt="" aria-hidden="true" className="auth-screen__logo" />
+            </div>
+            <div className="auth-screen__brand" aria-hidden="true">
+              <span className="auth-screen__brand-primary">{t("shell.brand.name").text}</span>{" "}
+              <span className="auth-screen__brand-secondary">{t("shell.brand.badge").text}</span>
+            </div>
+            <h1 className="auth-screen__error-title">{t("shell.auth.failed").text}</h1>
+            <p className="auth-screen__error-detail">{auth.error.message}</p>
+            <button
+              type="button"
+              className="auth-screen__retry"
+              onClick={() => void auth.signinRedirect()}
+            >
+              {t("shell.auth.try_again").text}
+            </button>
+          </div>
+        </section>
       </main>
     );
   }
@@ -42,7 +59,32 @@ export function RequireLogin({ children }: { children: ReactNode }) {
   if (!auth.isAuthenticated) {
     return (
       <main className="auth-screen" aria-busy="true">
-        <p>{t("shell.auth.signing_in").text}</p>
+        <section className="auth-screen__card">
+          <div className="auth-screen__accent" aria-hidden="true" />
+          <div className="auth-screen__body">
+            <div className="auth-screen__badge">
+              <span className="auth-screen__badge-dot" aria-hidden="true" />
+              <span>{t("shell.home.badge").text}</span>
+            </div>
+
+            <div className="auth-screen__logo-wrap">
+              <img src={coopLogo} alt="" aria-hidden="true" className="auth-screen__logo" />
+            </div>
+
+            <div className="auth-screen__brand" aria-hidden="true">
+              <span className="auth-screen__brand-primary">{t("shell.brand.name").text}</span>{" "}
+              <span className="auth-screen__brand-secondary">{t("shell.brand.badge").text}</span>
+            </div>
+            <p className="auth-screen__sub">{t("shell.home.welcome_sub").text}</p>
+
+            <div className="auth-screen__slide-track" aria-hidden="true">
+              <div className="auth-screen__slide-bar" />
+            </div>
+
+            <p className="auth-screen__status">{t("shell.auth.signing_in").text}</p>
+            <p className="auth-screen__hint">{t("shell.auth.signing_in_hint").text}</p>
+          </div>
+        </section>
       </main>
     );
   }

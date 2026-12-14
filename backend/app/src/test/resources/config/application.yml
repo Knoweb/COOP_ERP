@@ -3,6 +3,10 @@
 # packaged: a deployed instance runs with the main file's fail-closed defaults (wave 2, TWK-27,
 # TWK-29; docs/progress/deviations/2026-10-06-wave2-kernel-defaults-and-limits.md (1)).
 coop-erp:
+  api:
+    rate-limit:
+      # Disabled for unrelated module integration suites; tested explicitly by ApiRateLimitFilterTest.
+      enabled: false
   security:
     # The module integration tests run as users of their own, with no roles in M1; a test that
     # proves a permission sets it true itself (PermissionEnforcementPostgresIntegrationTest ...).

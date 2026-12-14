@@ -6,6 +6,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import lk.coopfed.knoweb.till.core.model.Anomaly
 import lk.coopfed.knoweb.till.core.model.CashMovementRecord
+import lk.coopfed.knoweb.till.core.model.CustomerPaymentRecord
 import lk.coopfed.knoweb.till.core.model.IssuedReceipt
 import lk.coopfed.knoweb.till.core.model.OutboxEntry
 import lk.coopfed.knoweb.till.core.model.ParkedSaleLine
@@ -68,6 +69,10 @@ class SqlTillStore(driver: SqlDriver) : TillStore {
 
     override fun pendingOutbox(limit: Int): List<OutboxEntry> =
         q.selectPendingOutbox(limit.toLong()).executeAsList().map { OutboxEntry(it.device_seq, it.event_id, it.event_type, it.json) }
+
+    override fun pendingOutboxOfTypes(eventTypes: Set<String>): List<OutboxEntry> =
+        if (eventTypes.isEmpty()) emptyList()
+        else q.selectPendingOutboxOfTypes(eventTypes).executeAsList().map { OutboxEntry(it.device_seq, it.event_id, it.event_type, it.json) }
 
     override fun pendingCount(): Long = q.countPendingOutbox().executeAsOne()
 
@@ -142,6 +147,25 @@ class SqlTillStore(driver: SqlDriver) : TillStore {
 
     override fun maxReceiptNumber(): Long? = q.maxReceiptNumber().executeAsOne().number
 
+    override fun saveCustomerPayment(payment: CustomerPaymentRecord) {
+        q.insertCustomerPayment(
+            document_id = payment.documentId,
+            session_id = payment.sessionId,
+            account_id = payment.accountId,
+            customer_id = payment.customerId,
+            doc_number = payment.docNumber,
+            json = json.encodeToString(CustomerPaymentRecord.serializer(), payment),
+        )
+    }
+
+    override fun customerPayment(documentId: String): CustomerPaymentRecord? =
+        q.selectCustomerPayment(documentId).executeAsOneOrNull()?.let { json.decodeFromString(CustomerPaymentRecord.serializer(), it) }
+
+    override fun customerPaymentsOfSession(sessionId: String): List<CustomerPaymentRecord> =
+        q.selectCustomerPaymentsBySession(sessionId).executeAsList().map { json.decodeFromString(CustomerPaymentRecord.serializer(), it) }
+
+    override fun maxCustomerPaymentNumber(): Long? = q.maxCustomerPaymentNumber().executeAsOne().doc_number
+
     override fun saveParkedSale(sale: ParkedSaleRecord) {
         q.insertParkedSale(
             id = sale.id,
@@ -197,7 +221,7 @@ class SqlTillStore(driver: SqlDriver) : TillStore {
                 uom_code = line.uomCode,
                 qty = line.qty.plain(),
                 unit_price = line.unitPrice.plain(),
-                mrp_applied = null,
+                mrp_applied = line.printedMrp?.plain(),
                 control_price_applied = null,
                 cap_reason = null,
                 discount_rule_id = null,
@@ -282,6 +306,7 @@ class SqlTillStore(driver: SqlDriver) : TillStore {
                 qty = Qty.parse(row.qty),
                 unitPrice = Money.parse(row.unit_price),
                 lineTotal = Money.parse(row.line_total),
+                printedMrp = row.mrp_applied?.let { Money.parse(it) },
                 unitCostAtIssue = row.unit_cost_at_issue?.let { Money.parse(it) },
                 lossCategory = row.loss_category,
                 referenceLineId = row.reference_line_id,

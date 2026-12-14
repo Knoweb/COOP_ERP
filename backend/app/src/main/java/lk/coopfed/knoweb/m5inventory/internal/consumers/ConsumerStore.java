@@ -38,6 +38,80 @@ class ConsumerStore {
         return count == null ? 0 : count;
     }
 
+    boolean countTaskExists(UUID taskId) {
+        Integer count = jdbc.queryForObject(
+                "select count(*) from inventory.count_task where task_id = ?", Integer.class, taskId);
+        return count != null && count > 0;
+    }
+
+    Optional<UUID> openCountTaskAt(UUID locationId) {
+        return jdbc
+                .query(
+                        "select task_id from inventory.count_task where location_id = ? and status <> 'CLOSED' order by scheduled_at desc limit 1",
+                        (rs, n) -> rs.getObject("task_id", UUID.class),
+                        locationId)
+                .stream()
+                .findFirst();
+    }
+
+    boolean writeOffExists(UUID writeOffId) {
+        Integer count = jdbc.queryForObject(
+                "select count(*) from inventory.write_off where write_off_id = ?", Integer.class, writeOffId);
+        return count != null && count > 0;
+    }
+
+    boolean repackExists(UUID repackId) {
+        Integer count = jdbc.queryForObject(
+                "select count(*) from inventory.repack where repack_id = ?", Integer.class, repackId);
+        return count != null && count > 0;
+    }
+
+    boolean transferExists(UUID transferId) {
+        Integer count = jdbc.queryForObject(
+                "select count(*) from inventory.transfer where transfer_id = ?", Integer.class, transferId);
+        return count != null && count > 0;
+    }
+
+    BigDecimal goodOnHand(UUID locationId, UUID batchId) {
+        BigDecimal sum = jdbc.queryForObject(
+                "select coalesce(sum(qty_on_hand), 0) from inventory.stock_lot where location_id = ? and batch_id = ? and condition = 'GOOD'",
+                BigDecimal.class,
+                locationId,
+                batchId);
+        return sum != null ? sum : BigDecimal.ZERO;
+    }
+
+    record RepackRecipeRow(
+            UUID recipeId,
+            UUID inputSkuId,
+            BigDecimal inputQty,
+            UUID outputSkuId,
+            BigDecimal outputQty,
+            BigDecimal expectedLossPct,
+            String status) {}
+
+    Optional<RepackRecipeRow> repackRecipe(UUID recipeId) {
+        return jdbc
+                .query(
+                        """
+                select recipe_id, input_sku_id, input_qty, output_sku_id, output_qty,
+                       expected_loss_pct, status
+                  from inventory.repack_recipe
+                 where recipe_id = ?
+                """,
+                        (rs, n) -> new RepackRecipeRow(
+                                rs.getObject("recipe_id", UUID.class),
+                                rs.getObject("input_sku_id", UUID.class),
+                                rs.getBigDecimal("input_qty"),
+                                rs.getObject("output_sku_id", UUID.class),
+                                rs.getBigDecimal("output_qty"),
+                                rs.getBigDecimal("expected_loss_pct"),
+                                rs.getString("status")),
+                        recipeId)
+                .stream()
+                .findFirst();
+    }
+
     /**
      * The GOOD lots of the SKU with stock, of every location the scope reads, in FEFO order
      * (expiry, none last, then received), each with its quantity less what open pick lists hold of

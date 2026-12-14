@@ -262,6 +262,66 @@ class ShopOperationPersistenceTest {
     }
 
     @Test
+    fun grnWithMrpExpiryBatchAndDirectSupplyMetadataPersistsAcrossRestart() {
+        val grn = ShopBundleBuilder.buildGrnBundle(
+            device = device,
+            operatorUserId = operatorUserId,
+            businessDate = businessDate,
+            clockReading = clock,
+            zone = zone,
+            input = GrnOperationInput(
+                deliveryNoteNo = "DN-2026-99",
+                supplierRef = "SUP-CENTRAL-01",
+                lines = listOf(
+                    GrnLineInput(
+                        skuId = "0190f0de-0000-7000-8000-000000000101",
+                        batchNo = "B-2026-12",
+                        uomCode = "EA",
+                        expectedQty = Qty.of(10),
+                        receivedQty = Qty.of(9),
+                        damagedQty = Qty.of(2),
+                        unitCost = Money.parse("120.00"),
+                        expiryDate = LocalDate(2027, 8, 15),
+                        printedMrp = Money.parse("155.00"),
+                    ),
+                ),
+            ),
+            docNumber = 12L,
+            deviceSeq = 12L,
+        )
+
+        EncryptedJvmDatabase.open(file, key).use { driver ->
+            SqlTillStore(driver).saveShopOperation(grn)
+        }
+
+        EncryptedJvmDatabase.open(file, key).use { driver ->
+            val store = SqlTillStore(driver)
+            val lines = store.documentLines(grn.document.documentId)
+            assertEquals(1, lines.size)
+            assertEquals(Money.parse("155.00"), lines[0].printedMrp)
+            assertEquals(Qty.of(9), lines[0].qty)
+
+            val outbox = store.pendingOutbox(20).first { it.deviceSeq == 12L }
+            assertEquals("grn.confirmed.v1", outbox.eventType)
+            assertTrue(outbox.json.contains("B-2026-12"))
+            assertTrue(outbox.json.contains("DN-2026-99"))
+            assertTrue(outbox.json.contains("2027-08-15"))
+            assertTrue(outbox.json.contains("155.00"))
+
+            val movements = store.stockMovementsOf(grn.document.documentId)
+            assertEquals(2, movements.size)
+            assertEquals("GOOD", movements[0].condition)
+            assertEquals("7.000", movements[0].qtyDelta)
+            assertEquals("DAMAGED", movements[1].condition)
+            assertEquals("2.000", movements[1].qtyDelta)
+
+            val audits = store.auditEventsOf(grn.document.documentId)
+            assertEquals(1, audits.size)
+            assertEquals("GRN_CONFIRMED", audits[0].eventTypeCode)
+        }
+    }
+
+    @Test
     fun transactionFailureRollsBackAllTablesAtomically() {
         val grn = ShopBundleBuilder.buildGrnBundle(
             device = device,

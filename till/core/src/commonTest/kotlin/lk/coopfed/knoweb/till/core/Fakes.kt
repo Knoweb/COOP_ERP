@@ -21,6 +21,7 @@ import lk.coopfed.knoweb.till.core.crypto.Sha256
 import lk.coopfed.knoweb.till.core.id.IdGenerator
 import lk.coopfed.knoweb.till.core.model.Anomaly
 import lk.coopfed.knoweb.till.core.model.CashMovementRecord
+import lk.coopfed.knoweb.till.core.model.CustomerPaymentRecord
 import lk.coopfed.knoweb.till.core.model.DeviceIdentity
 import lk.coopfed.knoweb.till.core.model.IssuedReceipt
 import lk.coopfed.knoweb.till.core.model.OutboxEntry
@@ -55,6 +56,7 @@ class InMemoryStore : TillStore {
         val acked: MutableMap<Long, Long> = mutableMapOf(),
         val sessions: MutableMap<String, SessionRecord> = linkedMapOf(),
         val receipts: MutableList<IssuedReceipt> = mutableListOf(),
+        val customerPayments: MutableList<CustomerPaymentRecord> = mutableListOf(),
         val anomalies: MutableList<Anomaly> = mutableListOf(),
         val cashMovements: MutableList<CashMovementRecord> = mutableListOf(),
         val parkedSales: MutableMap<String, ParkedSaleRecord> = linkedMapOf(),
@@ -66,7 +68,7 @@ class InMemoryStore : TillStore {
     ) {
         fun copy() = Data(
             settings.toMutableMap(), snapshot, outbox.toMutableMap(), acked.toMutableMap(), sessions.toMutableMap(),
-            receipts.toMutableList(), anomalies.toMutableList(), cashMovements.toMutableList(), parkedSales.toMutableMap(),
+            receipts.toMutableList(), customerPayments.toMutableList(), anomalies.toMutableList(), cashMovements.toMutableList(), parkedSales.toMutableMap(),
             shopBundles.toMutableMap(),
             documentLines.mapValues { it.value.toMutableList() }.toMutableMap(),
             stateHistory.mapValues { it.value.toMutableList() }.toMutableMap(),
@@ -108,6 +110,8 @@ class InMemoryStore : TillStore {
         data.outbox[entry.deviceSeq] = entry
     }
     override fun pendingOutbox(limit: Int) = data.outbox.values.filter { it.deviceSeq !in data.acked }.sortedBy { it.deviceSeq }.take(limit)
+    override fun pendingOutboxOfTypes(eventTypes: Set<String>) =
+        data.outbox.values.filter { it.deviceSeq !in data.acked && it.eventType in eventTypes }.sortedBy { it.deviceSeq }
     override fun pendingCount() = data.outbox.keys.count { it !in data.acked }.toLong()
     override fun acknowledgeUpTo(deviceSeq: Long, atMillis: Long) {
         data.outbox.keys.filter { it <= deviceSeq && it !in data.acked }.forEach { data.acked[it] = atMillis }
@@ -131,6 +135,15 @@ class InMemoryStore : TillStore {
     }
     override fun receiptsOfSession(sessionId: String) = data.receipts.filter { it.sessionId == sessionId }
     override fun maxReceiptNumber() = data.receipts.maxOfOrNull { it.number }
+    override fun saveCustomerPayment(payment: CustomerPaymentRecord) {
+        check(data.customerPayments.none { it.documentId == payment.documentId }) { "customer payment ${payment.documentId} already exists" }
+        check(data.customerPayments.none { it.docNumber == payment.docNumber }) { "customer payment number ${payment.docNumber} used twice" }
+        data.customerPayments += payment
+    }
+    override fun customerPayment(documentId: String) = data.customerPayments.firstOrNull { it.documentId == documentId }
+    override fun customerPaymentsOfSession(sessionId: String) =
+        data.customerPayments.filter { it.sessionId == sessionId }.sortedBy { it.docNumber }
+    override fun maxCustomerPaymentNumber() = data.customerPayments.maxOfOrNull { it.docNumber }
     override fun saveParkedSale(sale: ParkedSaleRecord) {
         check(sale.id !in data.parkedSales) { "parked sale ${sale.id} already exists" }
         data.parkedSales[sale.id] = sale
@@ -299,6 +312,13 @@ object Samples {
                 put("doc_type_code", "RCT")
                 put("scope", "TILL_POSITION")
                 put("prefix", "S01-T2")
+                put("next_number", nextNumber)
+            })
+            add(buildJsonObject {
+                put("series_id", "0190f0de-0000-7000-8000-0000000e0002")
+                put("doc_type_code", "CPR")
+                put("scope", "TILL_POSITION")
+                put("prefix", "S01-T2-CPR")
                 put("next_number", nextNumber)
             })
         }

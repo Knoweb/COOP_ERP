@@ -29,13 +29,51 @@ const GREETINGS = `${BACKEND}/v1/hello/greetings`;
 // on in realm-dev.json only, for this test and UsersAgainstTheProviderIntegrationTest: with it,
 // and with COOP_ERP_MFA_PASSWORD_REAUTH_COUNTS on compose, a password alone passes a step-up.
 // A production realm keeps directAccessGrantsEnabled false on coop-erp-web (code and PKCE only).
+import { createHmac } from "node:crypto";
+
+const FED_OFFICER_TOTP_SECRET = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ";
+
+function generateTotp(base32Secret, timeMs = Date.now()) {
+  const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+  const cleaned = base32Secret.toUpperCase().replace(/=+$/, "").replace(/\s/g, "");
+  let bits = "";
+  for (let i = 0; i < cleaned.length; i++) {
+    const val = alphabet.indexOf(cleaned[i]);
+    if (val === -1) throw new Error(`Invalid base32 char: ${cleaned[i]}`);
+    bits += val.toString(2).padStart(5, "0");
+  }
+  const bytes = Buffer.alloc(Math.floor(bits.length / 8));
+  for (let i = 0; i < bytes.length; i++) {
+    bytes[i] = parseInt(bits.substring(i * 8, i * 8 + 8), 2);
+  }
+  const counter = Math.floor(timeMs / 1000 / 30);
+  const buf = Buffer.alloc(8);
+  buf.writeBigUInt64BE(BigInt(counter), 0);
+  const digest = createHmac("sha1", bytes).update(buf).digest();
+  const offset = digest[digest.length - 1] & 0x0f;
+  const code =
+    ((digest[offset] & 0x7f) << 24) |
+    ((digest[offset + 1] & 0xff) << 16) |
+    ((digest[offset + 2] & 0xff) << 8) |
+    (digest[offset + 3] & 0xff);
+  return (code % 1_000_000).toString().padStart(6, "0");
+}
+
+function passwordGrantBody(username) {
+  const params = new URLSearchParams({ grant_type: "password", client_id: "coop-erp-web", username, password: "dev", scope: "openid" });
+  if (username === "fed-officer") {
+    params.set("totp", generateTotp(FED_OFFICER_TOTP_SECRET));
+  }
+  return params;
+}
+
 const tokens = {};
 
 async function signIn(username) {
   const response = await fetch(`${KEYCLOAK}/realms/coop/protocol/openid-connect/token`, {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams({ grant_type: "password", client_id: "coop-erp-web", username, password: "dev", scope: "openid" })
+    body: passwordGrantBody(username)
   });
   const token = (await json(response)).access_token;
   expect(token, `${username}: no access token (HTTP ${response.status})`);
@@ -112,7 +150,7 @@ await check("dev realm issues a token with the scope claims, for each dev user",
     const response = await fetch(`${KEYCLOAK}/realms/coop/protocol/openid-connect/token`, {
       method: "POST",
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
-      body: new URLSearchParams({ grant_type: "password", client_id: "coop-erp-web", username: user, password: "dev", scope: "openid" })
+      body: passwordGrantBody(user)
     });
     const token = (await json(response)).access_token;
     expect(token, `${user}: no access token (HTTP ${response.status})`);

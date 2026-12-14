@@ -5,7 +5,7 @@
 import { useState, useEffect } from "react";
 import { createBrowserRouter, Outlet, useLocation } from "react-router-dom";
 import type { RouteObject } from "react-router-dom";
-import { MODULES } from "./modules/registry";
+import { activeModules } from "./modules/registry";
 import { StepUpReplay } from "./shell/auth/StepUpReplay";
 import { UserMenu } from "./shell/auth/UserMenu";
 import { isTrainingMode, TrainingBadge } from "./shell/components/TrainingBadge";
@@ -27,13 +27,13 @@ function SignOutSidebar() {
   const t = useT();
   if (!session) return null;
   return (
-        <button
-          type="button"
-          className="btn-signout"
-          onClick={session.signOut}
-          title={t("shell.auth.sign_out").text}
-          aria-label={t("shell.auth.sign_out").text}
-        >
+    <button
+      type="button"
+      className="btn-signout"
+      onClick={session.signOut}
+      title={t("shell.auth.sign_out").text}
+      aria-label={t("shell.auth.sign_out").text}
+    >
       <svg viewBox="0 0 24 24" width="16" height="16" stroke="currentColor" strokeWidth="2" fill="none" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
         <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path>
         <polyline points="16 17 21 12 16 7"></polyline>
@@ -239,6 +239,6 @@ export function shellRoutes(modules: ModuleDefinition[]): RouteObject[] {
  * user had asked for back (shell/auth/oidc.ts). A router created at load time had already read
  * "/", never heard of the change, and showed the start page under the address /_design.
  */
-export function createAppRouter() {
-  return createBrowserRouter(shellRoutes(MODULES));
+export function createAppRouter(modules: ModuleDefinition[] = activeModules()) {
+  return createBrowserRouter(shellRoutes(modules));
 }

@@ -170,10 +170,10 @@ class CustomerClassDiscountPostgresIntegrationTest extends PostgresIntegrationTe
         // 4. Register HR employees (m9integration)
         admin.update(
                 """
-                insert into integration.hr_employee (employee_id, owner_entity_id, employee_no, full_name, nic, epf_no,
+                insert into integration.hr_employee (employee_id, owner_entity_id, employee_no, full_name, nic_hash, nic_last4, epf_no,
                     hourly_rate, location_id, status, created_at, updated_at)
-                values (?, ?, 'EMP-201', 'Staff Alice', '199512345678', 'EPF-201', 0.00, null, 'ACTIVE', now(), now()),
-                       (?, ?, 'EMP-OTHER', 'Staff Bob', '199612345678', 'EPF-202', 0.00, null, 'ACTIVE', now(), now())
+                values (?, ?, 'EMP-201', 'Staff Alice', 'hash-201', '5678', 'EPF-201', 0.00, null, 'ACTIVE', now(), now()),
+                       (?, ?, 'EMP-OTHER', 'Staff Bob', 'hash-202', '5678', 'EPF-202', 0.00, null, 'ACTIVE', now(), now())
                 """,
                 empId,
                 SOCIETY,
