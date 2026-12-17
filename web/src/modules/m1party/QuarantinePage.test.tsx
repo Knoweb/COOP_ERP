@@ -155,4 +155,56 @@ describe("QuarantinePage: Find and resolve quarantined events", () => {
     expect(screen.getByText("RESENT_CORRECTED: Resent as batch 10")).toBeTruthy();
     expect(screen.queryByRole("button", { name: text("party.quarantine.resolve.submit") })).toBeNull();
   });
+
+  it("Uses CustomSelect dropdowns for status filtering and resolution reason selection", async () => {
+    const { container } = renderQuarantine();
+
+    expect((await screen.findAllByText("SCHEMA")).length).toBeGreaterThanOrEqual(1);
+
+    // 1. Open the status filter CustomSelect and choose Pending only
+    const filterPanel = container.querySelector(".quarantine-filter-panel");
+    expect(filterPanel).toBeTruthy();
+    const filterTrigger = filterPanel!.querySelector<HTMLButtonElement>(".custom-dropdown__trigger");
+    expect(filterTrigger).toBeTruthy();
+    expect(filterTrigger!.textContent).toContain(text("party.quarantine.filter.all"));
+
+    fireEvent.click(filterTrigger!);
+    const filterMenu = filterPanel!.querySelector<HTMLUListElement>(".custom-dropdown__menu");
+    expect(filterMenu).toBeTruthy();
+    const pendingOption = Array.from(filterMenu!.querySelectorAll<HTMLLIElement>('[role="option"]')).find(
+      (el) => el.textContent?.includes(text("party.quarantine.filter.pending"))
+    );
+    expect(pendingOption).toBeTruthy();
+    fireEvent.click(pendingOption!);
+
+    await waitFor(() => {
+      expect(api.listQuarantine).toHaveBeenCalledWith({
+        device_id: undefined,
+        resolved: false,
+        limit: 100
+      });
+    });
+    expect(filterTrigger!.textContent).toContain(text("party.quarantine.filter.pending"));
+
+    // 2. Inspect pending event and switch resolution reason via CustomSelect menu
+    const inspectBtns = await screen.findAllByRole("button", { name: text("party.quarantine.action.inspect") });
+    fireEvent.click(inspectBtns[0]);
+    expect(await screen.findByText(QUARANTINE_ID)).toBeTruthy();
+
+    const resolveField = container.querySelector(".quarantine-resolve-field");
+    expect(resolveField).toBeTruthy();
+    const reasonTrigger = resolveField!.querySelector<HTMLButtonElement>(".custom-dropdown__trigger");
+    expect(reasonTrigger).toBeTruthy();
+
+    fireEvent.click(reasonTrigger!);
+    const reasonMenu = resolveField!.querySelector<HTMLUListElement>(".custom-dropdown__menu");
+    expect(reasonMenu).toBeTruthy();
+    const testEventOption = Array.from(reasonMenu!.querySelectorAll<HTMLLIElement>('[role="option"]')).find(
+      (el) => el.textContent?.includes("TEST_EVENT")
+    );
+    expect(testEventOption).toBeTruthy();
+    expect(testEventOption!.getAttribute("aria-selected")).toBe("false");
+    fireEvent.click(testEventOption!);
+    expect(reasonTrigger!.textContent).toContain("TEST_EVENT");
+  });
 });

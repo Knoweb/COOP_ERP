@@ -10,6 +10,7 @@ import { useIdempotencyKey } from "../../shell/api/idempotency";
 import { useDeviceApi } from "./deviceApi";
 import type { QuarantinedEvent } from "./deviceApi";
 import { refusalOf } from "./adminView";
+import { CustomSelect } from "./CustomSelect";
 
 const QUARANTINE_REASON_LOOK: Record<string, ChipState> = {
   SCHEMA: "alert",
@@ -113,19 +114,21 @@ export function QuarantinePage() {
     <main className="shell-page">
       <PageHeader icon="shield" title={t("party.quarantine.title").text} />
 
-      <form role="search" onSubmit={(e) => e.preventDefault()} className="modern-filter-panel">
-        <label className="modern-field">
+      <form role="search" onSubmit={(e) => e.preventDefault()} className="modern-filter-panel quarantine-filter-panel">
+        <div className="modern-field">
           <span className="modern-field__label">{t("party.quarantine.col.status").text}</span>
-          <select
+          <CustomSelect
+            id="quarantine-status-filter"
             value={filterMode}
-            onChange={(e) => setFilterMode(e.target.value as "all" | "pending" | "resolved")}
-            className="modern-input"
-          >
-            <option value="all">{t("party.quarantine.filter.all").text}</option>
-            <option value="pending">{t("party.quarantine.filter.pending").text}</option>
-            <option value="resolved">{t("party.quarantine.filter.resolved").text}</option>
-          </select>
-        </label>
+            onChange={(val) => setFilterMode(val)}
+            ariaLabel={t("party.quarantine.col.status").text}
+            options={[
+              { value: "all", label: t("party.quarantine.filter.all").text },
+              { value: "pending", label: t("party.quarantine.filter.pending").text },
+              { value: "resolved", label: t("party.quarantine.filter.resolved").text }
+            ]}
+          />
+        </div>
 
         <label className="modern-field">
           <span className="modern-field__label">{t("party.quarantine.filter.device").text}</span>
@@ -343,21 +346,19 @@ export function QuarantinePage() {
                   </label>
                 </div>
 
-                <label className="modern-field">
+                <div className="modern-field quarantine-resolve-field">
                   <span className="modern-field__label">{t("party.quarantine.resolve.reason_code").text}</span>
-                  <select
+                  <CustomSelect
+                    id="quarantine-reason-code"
                     value={reasonCode}
-                    onChange={(e) => setReasonCode(e.target.value)}
-                    required
-                    className="modern-input"
-                  >
-                    {RESOLUTION_REASON_CODES.map((code) => (
-                      <option key={code} value={code}>
-                        {code}
-                      </option>
-                    ))}
-                  </select>
-                </label>
+                    onChange={(val) => setReasonCode(val)}
+                    ariaLabel={t("party.quarantine.resolve.reason_code").text}
+                    options={RESOLUTION_REASON_CODES.map((code) => ({
+                      value: code,
+                      label: code
+                    }))}
+                  />
+                </div>
 
                 <label className="modern-field">
                   <span className="modern-field__label">{t("party.quarantine.resolve.reason_text").text}</span>
