@@ -45,7 +45,7 @@ class TillDatabaseMigrationTest {
         // None of the new tables exist yet
         val newTables = listOf(
             "document_lines", "tenders", "state_history", "stock_movements",
-            "audit", "cash_movements", "parked_sales", "lot_cache",
+            "audit", "cash_movements", "parked_sales", "lot_cache", "customer_payments",
         )
         for (table in newTables) {
             assertFalse(TillDatabaseMigrator.hasTable(driver, table), "Table $table should not exist in v1")
@@ -79,7 +79,7 @@ class TillDatabaseMigrationTest {
         val migrated = TillDatabaseMigrator.migrate(driver)
         assertTrue(migrated, "TillDatabaseMigrator.migrate should report migration applied")
         assertEquals(TillDatabaseMigrator.TARGET_VERSION, TillDatabaseMigrator.currentVersion(driver))
-        assertEquals(2L, TillDatabaseMigrator.currentVersion(driver))
+        assertEquals(3L, TillDatabaseMigrator.currentVersion(driver))
 
         // Running migration again is idempotent
         assertFalse(TillDatabaseMigrator.migrate(driver), "Second migration should be a no-op")
@@ -312,7 +312,7 @@ class TillDatabaseMigrationTest {
 
         // 2. Open via EncryptedJvmDatabase.open which applies TillDatabaseMigrator.migrate automatically
         EncryptedJvmDatabase.open(file, key).use { driver ->
-            assertEquals(2L, TillDatabaseMigrator.currentVersion(driver))
+            assertEquals(3L, TillDatabaseMigrator.currentVersion(driver))
             val store = SqlTillStore(driver)
             assertEquals("seeded_val", store.setting("seeded_key"))
             assertEquals(10L, store.maxReceiptNumber())
@@ -326,6 +326,7 @@ class TillDatabaseMigrationTest {
             assertTrue(TillDatabaseMigrator.hasTable(driver, "cash_movements"))
             assertTrue(TillDatabaseMigrator.hasTable(driver, "parked_sales"))
             assertTrue(TillDatabaseMigrator.hasTable(driver, "lot_cache"))
+            assertTrue(TillDatabaseMigrator.hasTable(driver, "customer_payments"))
         }
     }
 
@@ -337,9 +338,9 @@ class TillDatabaseMigrationTest {
 
         // Run migrator on clean database
         assertTrue(TillDatabaseMigrator.migrate(driver))
-        assertEquals(2L, TillDatabaseMigrator.currentVersion(driver))
+        assertEquals(3L, TillDatabaseMigrator.currentVersion(driver))
 
-        // All 14 tables created
+        // All 15 tables created
         for (table in TillDatabase.allTableNames()) {
             assertTrue(TillDatabaseMigrator.hasTable(driver, table), "Table $table must exist in fresh DB")
         }

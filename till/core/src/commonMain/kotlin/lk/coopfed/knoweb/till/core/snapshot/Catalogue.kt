@@ -6,8 +6,12 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import lk.coopfed.knoweb.till.core.money.Money
+import lk.coopfed.knoweb.till.core.money.Qty
 
 /** The till's three languages; a shop has one of them for its receipts. */
 enum class Language(val code: String) {
@@ -41,6 +45,32 @@ data class Item(
     val barcodes: List<String>,
     /** The shelf price, when the snapshot carries one (see [Catalogue]); null asks the cashier. */
     val price: Money?,
+    val batchTracked: Boolean = false,
+    val expiryTracked: Boolean = false,
+    val hasPrintedMrp: Boolean = false,
+)
+
+/** Expected line of a scheduled delivery drop in the snapshot (doc 24A §7.3). */
+data class ExpectedDropLine(
+    val skuId: String,
+    val uomCode: String,
+    val dispatchedQty: Qty,
+    val batchId: String? = null,
+    val batchNo: String? = null,
+    val expiryDate: LocalDate? = null,
+    val printedMrp: Money? = null,
+)
+
+/** Expected delivery drop row in the snapshot when M4 DropSnapshotContributor is active (doc 24A §7.3). */
+data class ExpectedDrop(
+    val dropId: String,
+    val dnNumber: String,
+    val sellerEntityId: String?,
+    val sellerName: String?,
+    val deliveryDocumentId: String? = null,
+    val dispatchedAt: String? = null,
+    val eta: String? = null,
+    val lines: List<ExpectedDropLine>,
 )
 
 /** An operator who may sign in at this shop (the snapshot's operator table, M1). */
@@ -61,6 +91,36 @@ data class Shop(
 )
 
 /**
+ * A credit customer account from the central `customer` snapshot table (doc 27A §7.3).
+ * Never carries NIC hashes/last4, attributes, or consents.
+ */
+data class CustomerAccount(
+    val customerId: String,
+    val name: Trilingual,
+    val language: Language,
+    val phone: String?,
+    val accountId: String,
+    val accountNo: String,
+    val creditLimit: Money,
+    val balance: Money,
+    val offlineCap: Money?,
+    val hardBlock: Boolean,
+    val status: String,
+    val tags: List<String> = emptyList(),
+)
+
+/** Customer account decorated with live local unacknowledged charges/repayments for the till UI. */
+data class CustomerAccountView(
+    val account: CustomerAccount,
+    val pendingCharges: Money = Money.ZERO,
+    val pendingRepayments: Money = Money.ZERO,
+) {
+    val provisionalBalance: Money get() = account.balance + pendingCharges - pendingRepayments
+    val availableCredit: Money get() = account.creditLimit - provisionalBalance
+    val isOverLimit: Boolean get() = provisionalBalance > account.creditLimit
+}
+
+/**
  * The typed view of the live snapshot the sell screen works with: items by barcode and by name,
  * operators, the shop.
  *
@@ -78,6 +138,8 @@ class Catalogue(
     val items: List<Item>
     val operators: List<Operator>
     val shop: Shop?
+    val expectedDrops: List<ExpectedDrop>
+    val customers: List<CustomerAccount>
     /**
      * The location's configuration items (doc 32 section 5.1, "configuration items for the
      * location"), key to value, from a table `config` (row: key, value) when central sends one;
@@ -85,6 +147,8 @@ class Catalogue(
      */
     val config: Map<String, String>
     private val byBarcode: Map<String, Item>
+    private val customersByAccountId: Map<String, CustomerAccount>
+    private val customersById: Map<String, CustomerAccount>
     private val memberEligibility: Map<String, Boolean>
     private val employeeEligibility: Map<String, Boolean>
 
@@ -150,6 +214,9 @@ class Catalogue(
                 soldByWeight = d["sold_by_weight"]?.jsonPrimitive?.booleanOrNull ?: false,
                 barcodes = barcodes,
                 price = resolvedPrice,
+                batchTracked = d["batch_tracked"]?.jsonPrimitive?.booleanOrNull ?: false,
+                expiryTracked = d["expiry_tracked"]?.jsonPrimitive?.booleanOrNull ?: false,
+                hasPrintedMrp = d["has_printed_mrp"]?.jsonPrimitive?.booleanOrNull ?: false,
             )
         }.sortedBy { it.name.en }
         byBarcode = buildMap {
@@ -197,6 +264,67 @@ class Catalogue(
             val active = d["active"]?.jsonPrimitive?.booleanOrNull ?: (d.str("active") == "true")
             no.lowercase() to active
         }.toMap()
+
+        expectedDrops = snapshot.table("expected_drop").mapNotNull { row ->
+            val d = row.data ?: return@mapNotNull null
+            val dropLines = (d["lines"] as? JsonArray).orEmpty().mapNotNull { el ->
+                val obj = el as? JsonObject ?: return@mapNotNull null
+                val skuId = obj.str("sku_id") ?: obj.str("skuId") ?: return@mapNotNull null
+                val uom = obj.str("uom") ?: obj.str("uom_code") ?: "EA"
+                val qtyStr = obj.str("dispatched_qty") ?: obj.str("dispatchedQty") ?: return@mapNotNull null
+                val dispatchedQty = runCatching { Qty.parse(qtyStr) }.getOrNull() ?: return@mapNotNull null
+                val expiry = (obj.str("expiry_date") ?: obj.str("expiryDate"))?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+                val mrp = (obj.str("printed_mrp") ?: obj.str("printedMrp"))?.let { runCatching { Money.parse(it) }.getOrNull() }
+                ExpectedDropLine(
+                    skuId = skuId,
+                    uomCode = uom,
+                    dispatchedQty = dispatchedQty,
+                    batchId = obj.str("batch_id") ?: obj.str("batchId"),
+                    batchNo = obj.str("batch_no") ?: obj.str("batchNo"),
+                    expiryDate = expiry,
+                    printedMrp = mrp,
+                )
+            }
+            ExpectedDrop(
+                dropId = d.str("drop_id") ?: d.str("dropId") ?: row.rowId,
+                dnNumber = d.str("dn_number") ?: d.str("dnNumber") ?: row.rowId,
+                sellerEntityId = d.str("seller_entity_id") ?: d.str("sellerEntityId"),
+                sellerName = d.str("seller_name") ?: d.str("sellerName"),
+                deliveryDocumentId = d.str("delivery_document_id") ?: d.str("deliveryDocumentId"),
+                dispatchedAt = d.str("dispatched_at") ?: d.str("dispatchedAt"),
+                eta = d.str("eta"),
+                lines = dropLines,
+            )
+        }.sortedBy { it.dnNumber }
+
+        customers = snapshot.table("customer").mapNotNull { row ->
+            val d = row.data ?: return@mapNotNull null
+            val accountId = d.str("account_id")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            val accountNo = d.str("account_no")?.takeIf { it.isNotBlank() } ?: ""
+            val nameEn = (d.str("display_name") ?: d.str("display_name_en"))?.takeIf { it.isNotBlank() } ?: accountNo
+            val creditLimit = d.str("credit_limit")?.let { runCatching { Money.parse(it) }.getOrNull() } ?: Money.ZERO
+            val balance = d.str("balance")?.let { runCatching { Money.parse(it) }.getOrNull() } ?: Money.ZERO
+            val offlineCap = d.str("offline_cap")?.takeIf { it.isNotBlank() }?.let { runCatching { Money.parse(it) }.getOrNull() }
+            val hardBlock = d["hard_block"]?.jsonPrimitive?.booleanOrNull ?: (d.str("hard_block") == "true")
+            val status = (d.str("status") ?: "OPEN").uppercase()
+            val tags = (d["tags"] as? JsonArray).orEmpty().mapNotNull { it.jsonPrimitive.contentOrNull }
+            CustomerAccount(
+                customerId = row.rowId,
+                name = Trilingual(nameEn, d.str("display_name_si"), d.str("display_name_ta")),
+                language = Language.of(d.str("language")),
+                phone = d.str("phone")?.takeIf { it.isNotBlank() },
+                accountId = accountId,
+                accountNo = accountNo,
+                creditLimit = creditLimit,
+                balance = balance,
+                offlineCap = offlineCap,
+                hardBlock = hardBlock,
+                status = status,
+                tags = tags,
+            )
+        }.sortedWith(compareBy({ it.accountNo }, { it.name.en }))
+        customersByAccountId = customers.associateBy { it.accountId }
+        customersById = customers.associateBy { it.customerId }
     }
 
     fun byBarcode(code: String): Item? = byBarcode[code.trim()]
@@ -232,6 +360,40 @@ class Catalogue(
                 item.name.ta?.contains(q) == true || item.skuCode.lowercase().contains(q) ||
                 item.barcodes.any { it.contains(q) }
         }.take(limit).toList()
+    }
+
+    fun customerByAccountId(accountId: String): CustomerAccount? = customersByAccountId[accountId]
+
+    fun customerById(customerId: String): CustomerAccount? = customersById[customerId]
+
+    /** Searches active/suspended customer accounts by phone number, account number, or display name. */
+    fun searchCustomers(query: String, limit: Int = 20): List<CustomerAccount> {
+        val trimmed = query.trim()
+        if (trimmed.isEmpty()) return customers.take(limit)
+        val q = trimmed.lowercase()
+        val digits = trimmed.filter { it.isDigit() }
+        val prefixed = digits.startsWith("0") || digits.startsWith("94")
+        val localDigits = stripSriLankaPrefix(digits)
+        return customers.asSequence().filter { customer ->
+            val phoneMatch = customer.phone?.let { p ->
+                val phoneDigits = p.filter { it.isDigit() }
+                val phoneLocal = stripSriLankaPrefix(phoneDigits)
+                p.lowercase().contains(q) ||
+                    (digits.isNotEmpty() && phoneDigits.contains(digits)) ||
+                    (localDigits.isNotEmpty() && if (prefixed) phoneLocal.startsWith(localDigits) else phoneLocal.contains(localDigits))
+            } == true
+            phoneMatch ||
+                customer.accountNo.lowercase().contains(q) ||
+                customer.name.en.lowercase().contains(q) ||
+                customer.name.si?.lowercase()?.contains(q) == true ||
+                customer.name.ta?.lowercase()?.contains(q) == true
+        }.take(limit).toList()
+    }
+
+    private fun stripSriLankaPrefix(digits: String): String = when {
+        digits.startsWith("94") && digits.length >= 3 -> digits.drop(2)
+        digits.startsWith("0") && digits.length >= 2 -> digits.drop(1)
+        else -> digits
     }
 
     private fun JsonObject.str(name: String): String? = (this[name] as? JsonPrimitive)?.contentOrNull

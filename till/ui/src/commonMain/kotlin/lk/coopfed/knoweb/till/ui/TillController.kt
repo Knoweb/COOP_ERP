@@ -10,16 +10,21 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
 import kotlin.time.Clock
 import kotlin.time.Duration
+import lk.coopfed.knoweb.till.core.NotPrimaryTill
 import lk.coopfed.knoweb.till.core.TillPolicy
 import lk.coopfed.knoweb.till.core.TillRefusal
 import lk.coopfed.knoweb.till.core.TillService
 import lk.coopfed.knoweb.till.core.TillStatus
+import lk.coopfed.knoweb.till.core.TenderInput
 import lk.coopfed.knoweb.till.core.model.Anomaly
+import lk.coopfed.knoweb.till.core.model.CustomerPaymentRecord
 import lk.coopfed.knoweb.till.core.model.IssuedReceipt
 import lk.coopfed.knoweb.till.core.model.ParkedSaleRecord
 import lk.coopfed.knoweb.till.core.model.SessionRecord
@@ -35,6 +40,14 @@ import lk.coopfed.knoweb.till.core.sale.Basket
 import lk.coopfed.knoweb.till.core.sale.BasketLine
 import lk.coopfed.knoweb.till.core.sale.TenderTooSmall
 import lk.coopfed.knoweb.till.core.session.ZReport
+import lk.coopfed.knoweb.till.core.shop.GrnOperationInput
+import lk.coopfed.knoweb.till.core.shop.RepackOperationInput
+import lk.coopfed.knoweb.till.core.shop.ShopOperationBundle
+import lk.coopfed.knoweb.till.core.shop.StockCountOperationInput
+import lk.coopfed.knoweb.till.core.shop.StockTransferOperationInput
+import lk.coopfed.knoweb.till.core.shop.WriteOffOperationInput
+import lk.coopfed.knoweb.till.core.snapshot.CustomerAccountView
+import lk.coopfed.knoweb.till.core.snapshot.ExpectedDrop
 import lk.coopfed.knoweb.till.core.snapshot.Item
 import lk.coopfed.knoweb.till.core.snapshot.Operator
 import lk.coopfed.knoweb.till.core.snapshot.SnapshotRejected
@@ -45,7 +58,22 @@ import lk.coopfed.knoweb.till.peripherals.Symbology
 import lk.coopfed.knoweb.till.render.ReceiptRasteriser
 
 /** Where the till is: the screen the cashier sees. */
-enum class Screen { STARTING, ENROL, SIGN_IN, OPEN_SESSION, SELL, CLOSE_SESSION, Z_REPORT, LOCKED }
+enum class Screen {
+    STARTING,
+    ENROL,
+    SIGN_IN,
+    OPEN_SESSION,
+    SELL,
+    CLOSE_SESSION,
+    Z_REPORT,
+    LOCKED,
+    SHOP_MGMT_HOME,
+    SHOP_GRN,
+    SHOP_COUNT,
+    SHOP_WRITEOFF,
+    SHOP_REPACK,
+    SHOP_TRANSFER,
+}
 
 /**
  * Drives the shared screens from the [TillService]: holds what the screens show (Compose state),
@@ -61,8 +89,9 @@ class TillController(
     private val paperDots: Int = MonoBitmap.DOTS_80MM,
     private val syncEveryMillis: Long = 20_000,
     val scanLayer: ScanLayer = ScanLayer(),
+    initialScreen: Screen = Screen.STARTING,
 ) {
-    var screen by mutableStateOf(Screen.STARTING)
+    var screen by mutableStateOf(initialScreen)
         private set
     var screenBeforeLock by mutableStateOf<Screen?>(null)
         private set
@@ -79,8 +108,13 @@ class TillController(
         private set
     var lastReceipt by mutableStateOf<IssuedReceipt?>(null)
         private set
+    var lastRepayment by mutableStateOf<CustomerPaymentRecord?>(null)
+        private set
     var lastZReport by mutableStateOf<ZReport?>(null)
         private set
+    var selectedCustomer by mutableStateOf<CustomerAccountView?>(null)
+        private set
+    val customerResults = mutableStateListOf<CustomerAccountView>()
     /** An item scanned with no price in the snapshot or the price book: the cashier keys it. */
     var needsPrice by mutableStateOf<Item?>(null)
         private set
@@ -130,6 +164,7 @@ class TillController(
     var total by mutableStateOf(Money.ZERO)
         private set
 
+    val catalogue get() = service.catalogue
     val operators: List<Operator> get() = service.catalogue.operators
     /** Operators who may sign a correction of the business date. */
     val supervisors: List<Operator> get() = operators.filter { TillPolicy.SUPERVISOR_PERMISSION in it.permissions }
@@ -142,11 +177,20 @@ class TillController(
     val printerDescription: String get() = printer.description
     val idleLockDuration: Duration get() = service.idleLockDuration
     val isLocked: Boolean get() = service.isLocked || screen == Screen.LOCKED
+    val isPrimaryTill: Boolean get() = service.device?.primaryTill == true
+    val primaryTillPosition: Int? get() = service.device?.positionNo
+    val canEnterShopManagement: Boolean get() = service.operator?.let { op ->
+        op.userId == service.trialOperatorId() || op.permissions.any { it in TillPolicy.SHOP_MGMT_PERMISSIONS }
+    } ?: false
+    val currentMode: String get() = service.currentMode
+    val expectedDrops: List<ExpectedDrop> get() = service.catalogue.expectedDrops
     /** The shop's time zone, for times shown on screen. */
     val zoneForScreens: TimeZone get() = zone
 
     private var syncJob: Job? = null
     private var idleJob: Job? = null
+    private var statusJob: Job? = null
+    private val lockTransitionMutex = Mutex()
 
     fun start() = act {
         service.start()
@@ -158,6 +202,16 @@ class TillController(
             startSyncLoop()
             startIdleLoop()
         }
+    }
+
+    /** Cancels background polling and status loops when the hosting UI is disposed. */
+    fun stop() {
+        syncJob?.cancel()
+        syncJob = null
+        idleJob?.cancel()
+        idleJob = null
+        statusJob?.cancel()
+        statusJob = null
     }
 
     // ---- enrolment ----
@@ -199,6 +253,9 @@ class TillController(
 
     fun signOut() {
         service.signOut()
+        selectedCustomer = null
+        customerResults.clear()
+        lastRepayment = null
         screenBeforeLock = null
         screen = Screen.SIGN_IN
     }
@@ -210,12 +267,26 @@ class TillController(
         idleJob = scope.launch {
             while (isActive) {
                 delay(1_000)
-                checkIdle()
+                lockTransitionMutex.withLock { checkIdleIfNeeded() }
             }
         }
     }
 
     fun checkIdle() {
+        if (lockTransitionMutex.tryLock()) {
+            try {
+                checkIdleIfNeeded()
+            } finally {
+                lockTransitionMutex.unlock()
+            }
+        } else {
+            scope.launch {
+                lockTransitionMutex.withLock { checkIdleIfNeeded() }
+            }
+        }
+    }
+
+    private fun checkIdleIfNeeded() {
         if (screen != Screen.LOCKED && service.operator != null) {
             if (service.checkIdleLock()) {
                 screenBeforeLock = screen
@@ -232,26 +303,49 @@ class TillController(
     }
 
     fun lock() {
+        if (lockTransitionMutex.tryLock()) {
+            try {
+                lockIfNeeded()
+            } finally {
+                lockTransitionMutex.unlock()
+            }
+        } else {
+            scope.launch {
+                lockTransitionMutex.withLock { lockIfNeeded() }
+            }
+        }
+    }
+
+    private fun lockIfNeeded() {
         if (service.operator != null && screen != Screen.LOCKED) {
-            service.lock()
             screenBeforeLock = screen
             screen = Screen.LOCKED
             say("Till locked")
+            service.lock()
         }
     }
 
     fun unlock(pin: String) = act {
         withContext(Dispatchers.Default) { service.unlock(pin) }
-        screen = screenBeforeLock ?: (if (session == null) Screen.OPEN_SESSION else Screen.SELL)
-        screenBeforeLock = null
-        say("Till unlocked")
+        lockTransitionMutex.withLock {
+            restoreUnlockedScreen("Till unlocked")
+        }
     }
 
     fun unlockWithOperator(operator: Operator, pin: String) = act {
         withContext(Dispatchers.Default) { service.unlock(operator, pin) }
-        screen = screenBeforeLock ?: (if (session == null) Screen.OPEN_SESSION else Screen.SELL)
-        screenBeforeLock = null
-        say("Till unlocked as ${service.operator?.displayName}")
+        lockTransitionMutex.withLock {
+            restoreUnlockedScreen("Till unlocked as ${service.operator?.displayName}")
+        }
+    }
+
+    private fun restoreUnlockedScreen(statusMessage: String) {
+        if (!service.isLocked) {
+            screen = screenBeforeLock?.takeIf { it != Screen.LOCKED }
+                ?: if (session == null) Screen.OPEN_SESSION else Screen.SELL
+            screenBeforeLock = null
+            say(statusMessage)
+        }
     }
 
     // ---- session ----
@@ -306,6 +400,119 @@ class TillController(
     fun backToSelling() {
         recordActivity()
         screen = Screen.SELL
+    }
+
+    // ---- shop management ----
+
+    fun enterShopManagement() = act {
+        recordActivity()
+        if (lines.isNotEmpty()) {
+            throw TillRefusal("Park or clear the current sale before entering Shop Management")
+        }
+        service.switchMode(TillService.MODE_SHOP_MGMT)
+        screen = Screen.SHOP_MGMT_HOME
+        say("Entered Shop Management Mode")
+    }
+
+    fun exitShopManagement() = act {
+        recordActivity()
+        service.switchMode(TillService.MODE_SALES)
+        screen = Screen.SELL
+        say("Returned to Sales Mode")
+    }
+
+    fun openShopGrnScreen() {
+        recordActivity()
+        screen = Screen.SHOP_GRN
+    }
+
+    fun openShopCountScreen() {
+        recordActivity()
+        screen = Screen.SHOP_COUNT
+    }
+
+    fun openShopWriteOffScreen() {
+        recordActivity()
+        screen = Screen.SHOP_WRITEOFF
+    }
+
+    fun openShopRepackScreen() {
+        recordActivity()
+        screen = Screen.SHOP_REPACK
+    }
+
+    fun openShopTransferScreen() {
+        recordActivity()
+        screen = Screen.SHOP_TRANSFER
+    }
+
+    fun backToShopMgmtHome() {
+        recordActivity()
+        screen = Screen.SHOP_MGMT_HOME
+    }
+
+    fun newGrnDraftOperationId(): String = service.newOperationId()
+
+    fun submitGrn(
+        input: GrnOperationInput,
+        operationId: String? = null,
+        onDone: (ShopOperationBundle) -> Unit = {},
+    ) = act {
+        recordActivity()
+        if (lines.isNotEmpty()) {
+            throw TillRefusal("Park or clear the current sale before confirming a GRN")
+        }
+        if (!isPrimaryTill) {
+            throw NotPrimaryTill("Location-series operations can only be issued on the primary till. This device is a secondary till.")
+        }
+        val bundle = service.recordGrn(input, operationId)
+        onDone(bundle)
+        say("GRN confirmed: ${bundle.document.docNumberDisplay}")
+        syncSoon()
+    }
+
+    fun submitStockCount(input: StockCountOperationInput, onDone: () -> Unit = {}) = act {
+        recordActivity()
+        if (!isPrimaryTill) {
+            throw NotPrimaryTill("Location-series operations can only be issued on the primary till. This device is a secondary till.")
+        }
+        val bundle = service.recordStockCount(input)
+        onDone()
+        say("Stock count recorded: ${bundle.document.docNumberDisplay}")
+        syncSoon()
+    }
+
+    fun submitWriteOff(input: WriteOffOperationInput, onDone: () -> Unit = {}) = act {
+        recordActivity()
+        if (!isPrimaryTill) {
+            throw NotPrimaryTill("Location-series operations can only be issued on the primary till. This device is a secondary till.")
+        }
+        val bundle = service.recordWriteOff(input)
+        onDone()
+        say("Write-off requested: ${bundle.document.docNumberDisplay}")
+        syncSoon()
+    }
+
+    fun submitRepack(input: RepackOperationInput, onDone: () -> Unit = {}) = act {
+        recordActivity()
+        if (!isPrimaryTill) {
+            throw NotPrimaryTill("Location-series operations can only be issued on the primary till. This device is a secondary till.")
+        }
+        val bundle = service.recordRepack(input)
+        onDone()
+        say("Repack executed: ${bundle.document.docNumberDisplay}")
+        syncSoon()
+    }
+
+    fun submitStockTransfer(input: StockTransferOperationInput, onDone: () -> Unit = {}) = act {
+        recordActivity()
+        if (!isPrimaryTill) {
+            throw NotPrimaryTill("Location-series operations can only be issued on the primary till. This device is a secondary till.")
+        }
+        val bundle = service.recordStockTransfer(input)
+        onDone()
+        say("Stock transfer issued: ${bundle.document.docNumberDisplay}")
+        syncSoon()
     }
 
     fun closeSession(counted: String) = act {
@@ -573,6 +780,126 @@ class TillController(
         syncSoon()
     }
 
+    // ---- khata credit & repayments (TILL-SELL-08) ----
+
+    fun searchCustomers(query: String) {
+        recordActivity()
+        scope.launch {
+            try {
+                val found = service.customerAccounts(query)
+                customerResults.clear()
+                customerResults.addAll(found)
+            } catch (e: TillRefusal) {
+                customerResults.clear()
+                say(e.message ?: "Customer lookup refused", error = true)
+            }
+        }
+    }
+
+    fun selectCustomer(account: CustomerAccountView) {
+        recordActivity()
+        selectedCustomer = account
+    }
+
+    fun clearSelectedCustomer() {
+        recordActivity()
+        selectedCustomer = null
+    }
+
+    /** Charges the full basket to the selected customer's khata account; receipt printed, drawer stays closed. */
+    fun payAccount(onDone: () -> Unit = {}) = act {
+        recordActivity()
+        val target = selectedCustomer ?: throw TillRefusal("Select a customer credit account")
+        val receipt = service.sellForAccount(basket, target.account.accountId, resumedParkedSaleId)
+        resumedParkedSaleId = null
+        refreshBasket()
+        refreshSelectedCustomerState(target.account.accountId)
+        lastReceipt = receipt
+        onDone()
+        val baseMsg = "${receipt.numberDisplay}: Account ${target.account.accountNo} LKR ${receipt.gross.display()}"
+        val warn = receipt.accountWarnings.joinToString(" · ")
+        say(if (warn.isNotEmpty()) "$baseMsg · WARNING: $warn" else baseMsg)
+        print(receipt.numberDisplay, ReceiptLayouts.receipt(receipt, header(), service.shopLanguage, zone), kickDrawer = false)
+        syncSoon()
+    }
+
+    /** Split payment: partial customer khata account charge plus cash for the remainder. */
+    fun paySplitAccountAndCash(cashTendered: String, accountAmount: String, onDone: () -> Unit = {}) = act {
+        recordActivity()
+        val target = selectedCustomer ?: throw TillRefusal("Select a customer credit account")
+        val acctAmt = parseMoney(accountAmount)
+        if (acctAmt <= Money.ZERO || acctAmt >= total) {
+            throw TillRefusal("Split account amount must be between LKR 0.01 and LKR ${total.display()}")
+        }
+        val cashApplied = total - acctAmt
+        val cashGiven = parseMoney(cashTendered)
+        val tenders = listOf(
+            TenderInput(kind = "CASH", amount = cashApplied, tendered = cashGiven),
+            TenderInput(kind = "ACCOUNT", amount = acctAmt, customerAccountId = target.account.accountId),
+        )
+        val receipt = service.sell(basket, tenders, resumedParkedSaleId)
+        resumedParkedSaleId = null
+        refreshBasket()
+        refreshSelectedCustomerState(target.account.accountId)
+        lastReceipt = receipt
+        onDone()
+        val baseMsg = "${receipt.numberDisplay}: Account LKR ${acctAmt.display()} + Cash LKR ${cashApplied.display()} (change ${receipt.change.display()})"
+        val warn = receipt.accountWarnings.joinToString(" · ")
+        say(if (warn.isNotEmpty()) "$baseMsg · WARNING: $warn" else baseMsg)
+        print(receipt.numberDisplay, ReceiptLayouts.receipt(receipt, header(), service.shopLanguage, zone), kickDrawer = true)
+        syncSoon()
+    }
+
+    /** Allocates a fresh stable operation id for a new Khata Repayment dialog draft. */
+    fun newKhataRepaymentOperationId(): String = service.newOperationId()
+
+    /** Records an offline/online cash khata repayment (CPR), prints slip, and opens cash drawer. */
+    fun recordKhataRepayment(
+        accountId: String,
+        amount: String,
+        reference: String = "",
+        onDone: () -> Unit = {},
+        operationId: String? = null,
+    ) = act {
+        recordActivity()
+        val parsed = parseMoney(amount)
+        val payment = service.recordCustomerRepayment(accountId, parsed, method = "CASH", reference = reference, operationId = operationId)
+        refreshSelectedCustomerState(accountId)
+        lastRepayment = payment
+        onDone()
+        say("${payment.docNumberDisplay}: Paid LKR ${payment.amount.display()} · New balance LKR ${payment.balanceAfter.display()} (provisional)")
+        print(
+            payment.docNumberDisplay,
+            ReceiptLayouts.customerPayment(payment, header(), service.shopLanguage, zone),
+            kickDrawer = true,
+        )
+        syncSoon()
+    }
+
+    fun reprintLastRepayment() = act {
+        lastRepayment?.let { p ->
+            print(
+                "${p.docNumberDisplay}-reprint",
+                ReceiptLayouts.customerPayment(p, header(), service.shopLanguage, zone, reprint = true),
+                kickDrawer = false,
+            )
+        }
+    }
+
+    private suspend fun refreshSelectedCustomerState(accountId: String?) {
+        if (accountId != null) {
+            runCatching { service.customerAccountView(accountId) }.getOrNull()?.let { selectedCustomer = it }
+        }
+        if (customerResults.isNotEmpty()) {
+            runCatching { service.customerAccounts("", limit = 1000) }.getOrNull()?.let { updated ->
+                val byId = updated.associateBy { it.account.accountId }
+                for (i in customerResults.indices) {
+                    byId[customerResults[i].account.accountId]?.let { customerResults[i] = it }
+                }
+            }
+        }
+    }
+
     /** Cash drop from drawer to safe; recorded, slip printed, and drawer kicks. */
     fun recordCashDrop(amount: String, reason: String, onDone: () -> Unit = {}) = act {
         recordActivity()
@@ -617,6 +944,7 @@ class TillController(
 
     fun syncNow() = act {
         val sent = service.syncOnce()
+        refreshSelectedCustomerState(selectedCustomer?.account?.accountId)
         if (service.status.value.online == true) say("Synced: $sent facts acknowledged, snapshot v${service.status.value.snapshotVersion}")
     }
 
@@ -635,21 +963,28 @@ class TillController(
     }
 
     private fun watchStatus() {
-        scope.launch {
+        if (statusJob?.isActive == true) return
+        statusJob = scope.launch {
             service.status.collect {
-                val wasRevoked = status.revoked
-                status = it
-                // Central revoked the till: back to enrolment (a new code ends the revoke, D-3).
-                if (it.revoked && !wasRevoked && screen != Screen.ENROL) {
-                    screen = Screen.ENROL
-                    lines.clear()
-                    basket.clear()
-                } else if (!it.revoked && wasRevoked && screen == Screen.ENROL && service.isEnrolled) {
-                    screen = Screen.SIGN_IN
-                }
-                if (it.locked && screen != Screen.LOCKED && screen != Screen.ENROL && screen != Screen.SIGN_IN && screen != Screen.STARTING) {
-                    screenBeforeLock = screen
-                    screen = Screen.LOCKED
+                lockTransitionMutex.withLock {
+                    val wasRevoked = status.revoked
+                    status = it
+                    // Central revoked the till: back to enrolment (a new code ends the revoke, D-3).
+                    if (it.revoked && !wasRevoked && screen != Screen.ENROL) {
+                        screen = Screen.ENROL
+                        lines.clear()
+                        basket.clear()
+                    } else if (!it.revoked && wasRevoked && screen == Screen.ENROL && service.isEnrolled) {
+                        screen = Screen.SIGN_IN
+                    }
+                    // Verify live service.isLocked under the mutex so a stale StateFlow
+                    // snapshot emitted before unlock() cannot snap the screen back to LOCKED.
+                    if (it.locked && service.isLocked &&
+                        screen != Screen.LOCKED && screen != Screen.ENROL && screen != Screen.SIGN_IN && screen != Screen.STARTING
+                    ) {
+                        screenBeforeLock = screen
+                        screen = Screen.LOCKED
+                    }
                 }
             }
         }

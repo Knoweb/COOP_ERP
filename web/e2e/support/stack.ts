@@ -11,6 +11,7 @@
 // exists only on a developer machine and on the pipeline runner. Test code is the one place in
 // this repository that may type it, and this is that place.
 
+import { createHmac } from "node:crypto";
 import { expect, type Page } from "@playwright/test";
 import { messages, type Locale } from "../../src/shell/i18n/messages";
 
@@ -29,6 +30,8 @@ export type DevUser = {
   policyClass: "OWN" | "FEDERATION_VIEW";
   /** The realm password when it is not the development one (the demo users of docs/DEMO.md). */
   password?: string;
+  /** Base32-encoded TOTP secret for users with pre-seeded OTP credentials in realm-dev.json. */
+  totpSecret?: string;
 };
 
 /**
@@ -79,7 +82,8 @@ export const FED_OFFICER: DevUser = {
   username: "fed-officer",
   displayName: "Federation Officer",
   locale: "en",
-  policyClass: "OWN"
+  policyClass: "OWN",
+  totpSecret: "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ"
 };
 
 export const MPCS_ADMIN: DevUser = {
@@ -156,6 +160,55 @@ export async function openSignedIn(page: Page, user: DevUser, path: string): Pro
   await expectSignInPage(page);
   await signIn(page, user);
   await expect(page).toHaveURL(WEB + path);
+}
+
+/** Compute a 6-digit RFC 6238 TOTP code (SHA-1, 30s period) from a Base32 secret. */
+export function generateTotp(base32Secret: string, timeMs: number = Date.now()): string {
+  const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+  const cleaned = base32Secret.toUpperCase().replace(/=+$/, "").replace(/\s/g, "");
+  let bits = "";
+  for (let i = 0; i < cleaned.length; i++) {
+    const val = alphabet.indexOf(cleaned[i]);
+    if (val === -1) throw new Error(`Invalid base32 character: ${cleaned[i]}`);
+    bits += val.toString(2).padStart(5, "0");
+  }
+  const bytes = Buffer.alloc(Math.floor(bits.length / 8));
+  for (let i = 0; i < bytes.length; i++) {
+    bytes[i] = parseInt(bits.substring(i * 8, i * 8 + 8), 2);
+  }
+  const counter = Math.floor(timeMs / 1000 / 30);
+  const buf = Buffer.alloc(8);
+  buf.writeBigUInt64BE(BigInt(counter), 0);
+  const digest = createHmac("sha1", bytes).update(buf).digest();
+  const offset = digest[digest.length - 1] & 0x0f;
+  const code =
+    ((digest[offset] & 0x7f) << 24) |
+    ((digest[offset + 1] & 0xff) << 16) |
+    ((digest[offset + 2] & 0xff) << 8) |
+    (digest[offset + 3] & 0xff);
+  return (code % 1_000_000).toString().padStart(6, "0");
+}
+
+/**
+ * Complete a Keycloak step-up authentication challenge (password if prompted, then TOTP code)
+ * and wait until the browser returns to the back office.
+ */
+export async function completeStepUp(page: Page, user: DevUser): Promise<void> {
+  await page.waitForURL((url) => url.href.startsWith(OIDC_AUTHORITY));
+  const userInput = usernameBox(page);
+  if (await userInput.isVisible()) {
+    await userInput.fill(user.username);
+    await page.getByRole("textbox", { name: /^password$/i }).fill(user.password ?? PASSWORD);
+    await page.getByRole("button", { name: /sign in/i }).click();
+  }
+  const otpInput = page.getByRole("textbox", { name: /one-time code/i });
+  await expect(otpInput).toBeVisible();
+  if (!user.totpSecret) {
+    throw new Error(`No totpSecret configured for ${user.username}`);
+  }
+  await otpInput.fill(generateTotp(user.totpSecret));
+  await page.getByRole("button", { name: /sign in/i }).click();
+  await page.waitForURL((url) => url.origin === new URL(WEB).origin);
 }
 
 /** The user-name field of the identity server's sign-in page: there, or nowhere. */

@@ -13,8 +13,12 @@ import java.util.UUID;
 import java.util.regex.Pattern;
 import lk.coopfed.knoweb.kernel.api.AuditFacade;
 import lk.coopfed.knoweb.kernel.api.DevicePayloadCheck;
+import lk.coopfed.knoweb.kernel.api.DocumentBundleCommand;
+import lk.coopfed.knoweb.kernel.api.DocumentBundleHandler;
 import lk.coopfed.knoweb.kernel.api.EventPublisher;
 import lk.coopfed.knoweb.kernel.api.Ids;
+import lk.coopfed.knoweb.kernel.api.IngestedDocumentBundle;
+import lk.coopfed.knoweb.kernel.api.ProblemException;
 import lk.coopfed.knoweb.kernel.api.ScopeContext;
 import lk.coopfed.knoweb.kernel.api.Subject;
 import lk.coopfed.knoweb.kernel.api.SyncAnomaly;
@@ -94,6 +98,7 @@ class EventApplier {
     private final DeviceAuditWriter deviceAudit;
     private final Map<String, DevicePayloadCheck> payloadChecks;
     private final ClockOffset clockOffset;
+    private final DocumentBundleHandler bundleHandler;
 
     EventApplier(
             JdbcTemplate jdbc,
@@ -102,13 +107,15 @@ class EventApplier {
             EventPublisher events,
             DeviceAuditWriter deviceAudit,
             List<DevicePayloadCheck> payloadChecks,
-            ClockOffset clockOffset) {
+            ClockOffset clockOffset,
+            DocumentBundleHandler bundleHandler) {
         this.jdbc = jdbc;
         this.outbox = outbox;
         this.audit = audit;
         this.events = events;
         this.deviceAudit = deviceAudit;
         this.clockOffset = clockOffset;
+        this.bundleHandler = bundleHandler;
         Map<String, DevicePayloadCheck> byType = new LinkedHashMap<>();
         for (DevicePayloadCheck check : payloadChecks) {
             for (String type : check.eventTypes()) {
@@ -180,6 +187,8 @@ class EventApplier {
                 throw new Refused("FORBIDDEN_FIELD", "the payload carries the field " + forbidden);
             }
             UUID aggregateId = uuid(event, "aggregate_id", false);
+            String outboxEventType = eventType;
+            String outboxPayload = payload.toString();
             if (isBundle(eventType)) {
                 String declared = text(event, "content_hash");
                 if (declared == null) {
@@ -209,6 +218,26 @@ class EventApplier {
                     throw new Refused("SCHEMA", shape);
                 }
             }
+            if (isBundle(eventType)) {
+                JsonNode docNode = payload.get("document");
+                String docTypeCode = text(docNode, "doc_type_code");
+                String baseType = baseEventTypeOf(eventType);
+                if (bundleHandler.handles(docTypeCode, baseType)) {
+                    IngestedDocumentBundle ingested = ingestDocumentBundle(
+                            device,
+                            seq,
+                            eventId,
+                            eventType,
+                            correctedOccurredAt,
+                            occurredLocal,
+                            event,
+                            payload,
+                            docNode);
+                    aggregateId = ingested.document().id();
+                    outboxEventType = "document.bundle_ingested.v1";
+                    outboxPayload = bundleSummaryJson(ingested);
+                }
+            }
             DeviceAudit auditRow = eventType.startsWith(AUDIT_FAMILY)
                     ? auditRow(device, record, seq, eventId, correctedOccurredAt, occurredLocal, event, payload)
                     : null;
@@ -231,7 +260,7 @@ class EventApplier {
             String aggregateType = text(event, "aggregate_type");
             outbox.write(new DeviceEvent(
                     eventId,
-                    eventType,
+                    outboxEventType,
                     correctedOccurredAt,
                     occurredLocal,
                     record.deviceId(),
@@ -244,7 +273,7 @@ class EventApplier {
                     uuid(event, "causation_id", false),
                     uuid(event, "actor_user_id", false),
                     text(event, "engine_version"),
-                    payload.toString()));
+                    outboxPayload));
             return new Ack.Outcome(seq, eventId, Ack.APPLIED, null);
         } catch (Refused refused) {
             String stored = "FORBIDDEN_FIELD".equals(refused.reason) ? withoutForbiddenValues(event) : raw;
@@ -448,6 +477,71 @@ class EventApplier {
             outcomes.add(known.getOrDefault(seq, new Ack.Outcome(seq, null, Ack.DUPLICATE, null)));
         }
         return outcomes;
+    }
+
+    private IngestedDocumentBundle ingestDocumentBundle(
+            ScopeContext device,
+            long seq,
+            UUID eventId,
+            String eventType,
+            Instant correctedOccurredAt,
+            LocalDateTime occurredLocal,
+            JsonNode event,
+            JsonNode payload,
+            JsonNode docNode)
+            throws Refused {
+        Long snapshotVersion = longValue(event, "snapshot_version");
+        if (snapshotVersion == null) {
+            snapshotVersion = longValue(payload, "snapshot_version");
+        }
+        if (snapshotVersion == null) {
+            snapshotVersion = longValue(docNode, "snapshot_version");
+        }
+        DocumentBundleCommand command = new DocumentBundleCommand(
+                eventId,
+                eventType,
+                correctedOccurredAt,
+                occurredLocal,
+                seq,
+                text(event, "engine_version"),
+                snapshotVersion,
+                text(event, "content_hash"),
+                payload);
+        try {
+            if (bundleHandler instanceof KernelDocumentBundleHandler kernelHandler) {
+                kernelHandler.validate(command, device);
+            }
+        } catch (ProblemException ex) {
+            String messageId = ex.messageId();
+            if ("document.type_unknown".equals(messageId)
+                    || (messageId != null && messageId.startsWith("document.bundle."))) {
+                Object reason = ex.parameters().get("reason");
+                throw new Refused("SCHEMA", reason != null ? reason.toString() : messageId);
+            }
+            throw ex;
+        }
+        return bundleHandler.ingest(command, device);
+    }
+
+    private static String bundleSummaryJson(IngestedDocumentBundle ingested) {
+        return "{\"document_id\":\""
+                + ingested.document().id()
+                + "\",\"doc_type_code\":\""
+                + ingested.document().docTypeCode()
+                + "\",\"duplicate\":"
+                + ingested.duplicate()
+                + "}";
+    }
+
+    private static String baseEventTypeOf(String eventType) {
+        int version = eventType.lastIndexOf(".v");
+        if (version > 0 && version + 2 < eventType.length()) {
+            String suffix = eventType.substring(version + 2);
+            if (suffix.chars().allMatch(Character::isDigit)) {
+                return eventType.substring(0, version);
+            }
+        }
+        return eventType;
     }
 
     static boolean isBundle(String eventType) {

@@ -158,6 +158,14 @@ class JwtClaimsMapperTest {
                         .mfaAt())
                 .isEqualTo(Instant.ofEpochSecond(at));
         assertThat(mapper.map(
+                                jwt(Map.of("sub", USER.toString(), "auth_time", at, "acr", "aal2")),
+                                null,
+                                null,
+                                null,
+                                null)
+                        .mfaAt())
+                .isEqualTo(Instant.ofEpochSecond(at));
+        assertThat(mapper.map(
                                 jwt(Map.of("sub", USER.toString(), "auth_time", at, "amr", List.of("pwd", "otp"))),
                                 null,
                                 null,

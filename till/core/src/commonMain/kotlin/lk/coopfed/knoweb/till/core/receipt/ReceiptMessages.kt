@@ -40,6 +40,13 @@ data class ReceiptMessages(
     val payouts: String = "Pay-outs",
     val cashierSignature: String = "Cashier signature",
     val supervisorSignature: String = "Supervisor signature",
+    val accountTender: String = "Account (Khata)",
+    val khataRepayment: String = "Khata Repayment",
+    val customerLabel: String = "Customer",
+    val accountNoLabel: String = "Account No",
+    val previousBalance: String = "Previous balance",
+    val newBalance: String = "New balance (provisional)",
+    val khataRepayments: String = "Khata repayments",
 ) {
     companion object {
         private val EN = ReceiptMessages(
@@ -52,6 +59,10 @@ data class ReceiptMessages(
             cashDrop = "Cash Drop", payout = "Pay-out", amount = "Amount", reason = "Reason",
             drops = "Cash drops", payouts = "Pay-outs",
             cashierSignature = "Cashier signature", supervisorSignature = "Supervisor signature",
+            accountTender = "Account (Khata)", khataRepayment = "Khata Repayment",
+            customerLabel = "Customer", accountNoLabel = "Account No",
+            previousBalance = "Previous balance", newBalance = "New balance (provisional)",
+            khataRepayments = "Khata repayments",
         )
         private val SI = ReceiptMessages(
             receipt = "රිසිට්පත", date = "දිනය", cashier = "මුදල් අයකැමි", counter = "කවුන්ටරය",
@@ -64,6 +75,10 @@ data class ReceiptMessages(
             cashDrop = "මුදල් තැන්පතුව", payout = "මුදල් ගෙවීම", amount = "මුදල", reason = "හේතුව",
             drops = "මුදල් තැන්පතු", payouts = "මුදල් ගෙවීම්",
             cashierSignature = "අයකැමි අත්සන", supervisorSignature = "පරීක්ෂක අත්සන",
+            accountTender = "ණය ගිණුම", khataRepayment = "ණය ගෙවීම",
+            customerLabel = "පාරිභෝගිකයා", accountNoLabel = "ගිණුම් අංකය",
+            previousBalance = "පෙර ශේෂය", newBalance = "නව ශේෂය (තාවකාලික)",
+            khataRepayments = "ණය ගෙවීම්",
         )
         private val TA = ReceiptMessages(
             receipt = "ரசீது", date = "தேதி", cashier = "காசாளர்", counter = "கவுண்டர்",
@@ -76,6 +91,10 @@ data class ReceiptMessages(
             cashDrop = "பண வைப்பு", payout = "பணம் செலுத்துதல்", amount = "தொகை", reason = "காரணம்",
             drops = "பண வைப்புகள்", payouts = "பணம் செலுத்துதல்கள்",
             cashierSignature = "காசாளர் கையொப்பம்", supervisorSignature = "மேற்பார்வையாளர் கையொப்பம்",
+            accountTender = "கடன் கணக்கு", khataRepayment = "கடன் திருப்பிச் செலுத்தல்",
+            customerLabel = "வாடிக்கையாளர்", accountNoLabel = "கணக்கு எண்",
+            previousBalance = "முந்தைய இருப்பு", newBalance = "புதிய இருப்பு (தற்காலிக)",
+            khataRepayments = "கடன் வரவுகள்",
         )
 
         fun of(language: Language): ReceiptMessages = when (language) {

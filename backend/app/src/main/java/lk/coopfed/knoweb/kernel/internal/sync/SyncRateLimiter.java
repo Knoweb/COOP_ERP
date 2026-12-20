@@ -11,6 +11,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import lk.coopfed.knoweb.kernel.api.ProblemException;
 import lk.coopfed.knoweb.kernel.api.ScopeContext;
+import lk.coopfed.knoweb.kernel.internal.web.TokenBucket;
 import org.springframework.stereotype.Component;
 
 /**
@@ -180,42 +181,5 @@ class SyncRateLimiter {
     private static ProblemException refused(Duration wait) {
         long seconds = Math.max(1, (wait.toMillis() + 999) / 1000);
         return new ProblemException("sync.rate_limited", Map.of("retry_after", seconds));
-    }
-
-    /**
-     * A bucket that fills continuously up to its capacity, capacity per window: a device that sent
-     * nothing for a minute has its whole minute's allowance again. The capacity is passed on every
-     * call, so a changed limit applies at once.
-     */
-    static final class TokenBucket {
-        private double tokens = Double.NaN; // full on first use
-        private Instant last;
-
-        TokenBucket(Instant now) {
-            this.last = now;
-        }
-
-        void refill(Instant now, double capacity, Duration window) {
-            if (Double.isNaN(tokens)) {
-                tokens = capacity;
-            }
-            long elapsedNanos = Math.max(0, Duration.between(last, now).toNanos());
-            double perNano = capacity / window.toNanos();
-            tokens = Math.min(capacity, tokens + elapsedNanos * perNano);
-            last = now.isAfter(last) ? now : last;
-        }
-
-        /** Zero when {@code amount} is there now, else how long until it will be. */
-        Duration waitFor(double amount, double capacity, Duration window) {
-            if (tokens >= amount) {
-                return Duration.ZERO;
-            }
-            double perNano = capacity / window.toNanos();
-            return Duration.ofNanos((long) Math.ceil((amount - tokens) / perNano));
-        }
-
-        void take(double amount) {
-            tokens -= amount;
-        }
     }
 }

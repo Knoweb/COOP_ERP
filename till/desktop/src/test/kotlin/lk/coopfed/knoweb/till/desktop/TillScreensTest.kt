@@ -5,6 +5,7 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsNodeInteractionsProvider
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isRoot
@@ -102,8 +103,9 @@ class TillScreensTest {
         waitForText("Continue as trial cashier")
         shot("2-sign-in")
         onNode(hasText("Continue as trial cashier")).performClick()
-        waitForText("Open the session")
-        onNode(hasText("Open session")).performClick()
+        waitForText("Open Cash Session")
+        shot("2d-open-session")
+        onNode(hasText("Open Session")).performClick()
         waitForText("Scan or type a barcode or name, then Enter")
 
         val scan = onNode(hasSetTextAction() and hasText("Scan or type a barcode or name, then Enter"))
@@ -142,11 +144,12 @@ class TillScreensTest {
         waitUntil(timeoutMillis = 10_000) { !controller.busy }
         shot("5-sold")
 
-        onNode(hasText("Close the session  (F10)")).performClick()
-        waitForText("Counted cash (LKR)")
-        onNode(hasSetTextAction() and hasText("Counted cash (LKR)")).performTextInput("4440")
-        onNode(hasText("Close and print the Z-report")).performClick()
-        // The Z-report panel's title ("Z-report · <date>"), not the button that was just clicked.
+        onNode(hasText("Close the session")).performClick()
+        waitForText("Counted Cash (LKR)")
+        onNode(hasSetTextAction() and hasContentDescription("Counted Cash (LKR)")).performTextInput("4440")
+        shot("5b-close-session")
+        onNode(hasText("Close & Print Z-Report")).performClick()
+        // The Z-report screen's subtitle ("Closed session Z-report · <date>"), not the button just clicked.
         waitForText("Z-report · ", substring = true)
         shot("6-z-report")
 

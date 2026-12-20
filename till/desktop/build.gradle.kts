@@ -72,6 +72,16 @@ tasks.register<JavaExec>("devEnrolmentCode") {
     mainClass.set("lk.coopfed.knoweb.till.desktop.dev.DevEnrolmentCodeKt")
 }
 
+// Helper to seed a disposable, isolated test till database (primary or secondary)
+tasks.register<JavaExec>("devSeedIsolatedTill") {
+    group = "till"
+    description = "Seeds an isolated test database with demo operators, SKUs and prices (no Docker required)."
+    classpath = sourceSets["main"].runtimeClasspath
+    mainClass.set("lk.coopfed.knoweb.till.desktop.dev.DevSeedIsolatedTillKt")
+    systemProperties(System.getProperties().mapKeys { it.key.toString() })
+    environment(System.getenv())
+}
+
 // Opt-in integration test against a running local stack: ./gradlew :desktop:stackTest or :desktop:test -Ptill.stack=true
 tasks.test {
     useJUnitPlatform()

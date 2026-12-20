@@ -28,6 +28,8 @@ data class DeviceIdentity(
     val signingPublicKey: String,
     val receiptSeriesId: String,
     val receiptPrefix: String,
+    val cprSeriesId: String? = null,
+    val cprPrefix: String? = null,
 )
 
 /** A till session (doc 26 section 3.5): one open per till position; blind close. */
@@ -94,6 +96,7 @@ data class IssuedReceipt(
     val contentHash: String,
     val deviceSeq: Long,
     val tenders: List<TenderRecord> = emptyList(),
+    val accountWarnings: List<String> = emptyList(),
 )
 
 /** A fact waiting in the outbox for central (doc 32 section 3). */
@@ -193,4 +196,28 @@ data class ParkedSaleRecord(
     val operatorUserId: String,
     val customerClass: String? = null,
     val beneficiaryIdentifier: String? = null,
+)
+
+/** A customer khata repayment receipt (CPR) recorded at the till (27A §7.3, TILL-SELL-08). */
+@Serializable
+data class CustomerPaymentRecord(
+    val documentId: String,
+    val sessionId: String,
+    val accountId: String,
+    val customerId: String,
+    val accountNo: String,
+    val customerName: String,
+    val seriesId: String,
+    val docNumber: Long,
+    val docNumberDisplay: String,
+    val method: String,
+    val amount: Money,
+    val reference: String? = null,
+    val businessDate: LocalDate,
+    val occurredAt: Long,
+    val operatorUserId: String,
+    val operatorName: String,
+    val deviceSeq: Long,
+    val balanceBefore: Money,
+    val balanceAfter: Money,
 )

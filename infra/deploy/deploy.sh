@@ -63,8 +63,13 @@ render_realm
 
 if [ "$PULL" -eq 1 ]; then
   say "Pulling the images ($(env_get REGISTRY), tag $(env_get IMAGE_TAG))"
-  compose pull --quiet postgres pgbouncer rabbitmq minio minio-init keycloak mailpit backend caddy
-  compose --profile tools pull --quiet demo-tools
+  profile="$(env_get COOP_ERP_PROFILE)"
+  if [ "$profile" = "prod" ] || [ "$profile" = "production" ]; then
+    compose pull --quiet postgres pgbouncer rabbitmq minio minio-init keycloak backend caddy
+  else
+    compose pull --quiet postgres pgbouncer rabbitmq minio minio-init keycloak mailpit backend caddy
+    compose --profile tools pull --quiet demo-tools
+  fi
 fi
 
 say "Starting what changed and waiting until healthy"

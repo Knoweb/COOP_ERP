@@ -1,0 +1,89 @@
+# The front door of a production server (PRD-01, PRD-06, PRD-18).
+# Only container with open ports (80 and 443).
+#
+#   /              the web back office (the files in /srv of the web image)
+#   /config.js     the web client's addresses, from this server's environment
+#   /api/...       the backend (the /api prefix is stripped: the backend serves /v1/...)
+#   /auth/...      Keycloak: the coop realm and the theme files only (KC_HTTP_RELATIVE_PATH)
+#   /attachments/  /images/  /packages/   the object store's buckets, for pre-signed URLs only
+#
+# Mailpit and /mail are removed in production (PRD-06); SMTP settings are wired to a real relay.
+# Hello module is disabled in runtime config (PRD-18).
+
+{
+	servers {
+		protocols h1 h2
+	}
+}
+
+{$CADDY_SITE} {
+	tls {$CADDY_TLS}
+	encode zstd gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains; preload"
+		?X-Content-Type-Options nosniff
+		?Content-Security-Policy "frame-ancestors 'self'"
+		?X-Frame-Options SAMEORIGIN
+		?Referrer-Policy strict-origin-when-cross-origin
+	}
+
+	# The web client's runtime configuration in production: hideHello is enabled, profile is prod.
+	handle /config.js {
+		header Content-Type "text/javascript; charset=utf-8"
+		header Cache-Control "no-store"
+		respond `window.__COOP_ERP_CONFIG__ = \{ "apiBase": "{$PUBLIC_URL}/api", "oidcAuthority": "{$PUBLIC_URL}/auth/realms/coop", "oidcClientId": "coop-erp-web", "stepUpAcrValues": "", "profile": "prod", "hideHello": true \};` 200
+	}
+
+	# The backend API.
+	handle_path /api/* {
+		request_body {
+			max_size 8MB
+		}
+		@private {
+			path /actuator /actuator/*
+			not path /actuator/health /actuator/health/*
+		}
+		respond @private 404
+		reverse_proxy {$BACKEND_HOST:backend}:8080
+	}
+
+	# Keycloak public surface: coop realm and theme resources only.
+	@keycloak path /auth /auth/*
+	handle @keycloak {
+		@kcClosed path /auth/realms/coop/account* /auth/realms/coop/clients-registrations/*
+		@kcAction {
+			path /auth/realms/coop/protocol/openid-connect/auth
+			query kc_action=*
+		}
+		@kcAuthPost {
+			path /auth/realms/coop/protocol/openid-connect/auth
+			method POST
+		}
+		@kcOpen path /auth/realms/coop/* /auth/resources/*
+		route {
+			respond @kcClosed 404
+			respond @kcAction 404
+			respond @kcAuthPost 404
+			reverse_proxy @kcOpen {$KEYCLOAK_HOST:keycloak}:8080
+			respond 404
+		}
+	}
+
+	# Pre-signed object URLs (attachments, printed PDFs).
+	@objects path /attachments/* /images/* /packages/*
+	handle @objects {
+		reverse_proxy {$MINIO_HOST:minio}:9000
+	}
+
+	# Single-page application router.
+	handle {
+		root * /srv
+		@static path /assets/*
+		header @static Cache-Control "public, max-age=31536000, immutable"
+		@page not path /assets/*
+		header @page Cache-Control "no-cache"
+		try_files {path} /index.html
+		file_server
+	}
+}

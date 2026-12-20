@@ -79,4 +79,27 @@ describe("the session read", () => {
     await waitFor(() => expect(screen.getByText("del.note.dispatch")).toBeTruthy());
     expect(calls).toEqual([{ [SCOPE_UNNAMED]: "1" }]);
   });
+
+  it("treats an empty scope and grant list as policyClass NONE even when the token claim says OWN", async () => {
+    answer = () => ({
+      policyClass: "OWN",
+      activeScope: null,
+      scopes: [],
+      grantedEntities: [],
+      permissions: []
+    });
+    function ClassShown() {
+      const set = usePermissions();
+      return <p>{set ? set.policyClass : "reading"}</p>;
+    }
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <PermissionsProvider>
+          <ClassShown />
+        </PermissionsProvider>
+      </QueryClientProvider>
+    );
+    await waitFor(() => expect(screen.getByText("NONE")).toBeTruthy());
+  });
 });

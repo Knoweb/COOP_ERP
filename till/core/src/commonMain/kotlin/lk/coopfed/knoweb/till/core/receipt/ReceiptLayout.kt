@@ -3,6 +3,7 @@ package lk.coopfed.knoweb.till.core.receipt
 import kotlin.time.Instant
 import kotlinx.datetime.TimeZone
 import lk.coopfed.knoweb.till.core.model.CashMovementRecord
+import lk.coopfed.knoweb.till.core.model.CustomerPaymentRecord
 import lk.coopfed.knoweb.till.core.model.IssuedReceipt
 import lk.coopfed.knoweb.till.core.money.Money
 import lk.coopfed.knoweb.till.core.snapshot.Language
@@ -60,6 +61,7 @@ object ReceiptLayouts {
                     "CARD", "CARD_REF" -> m.card
                     "WALLET" -> m.wallet
                     "QR" -> m.qr
+                    "ACCOUNT" -> m.accountTender
                     else -> tender.kind
                 }
                 val value = if (!tender.reference.isNullOrBlank()) {
@@ -111,6 +113,37 @@ object ReceiptLayouts {
         return ReceiptLayout(language, blocks)
     }
 
+    fun customerPayment(
+        p: CustomerPaymentRecord,
+        header: SlipHeader,
+        language: Language,
+        zone: TimeZone,
+        reprint: Boolean = false,
+    ): ReceiptLayout {
+        val m = ReceiptMessages.of(language)
+        val blocks = mutableListOf<Block>()
+        if (reprint) blocks += Block.Text("*** ${m.reprint} ***", Align.CENTER, bold = true)
+        blocks += Block.Text(m.khataRepayment.uppercase(), Align.CENTER, TextSize.LARGE, bold = true)
+        blocks += Block.Text(header.shopName, Align.CENTER, bold = true)
+        blocks += Block.Text(header.shopCode, Align.CENTER, TextSize.SMALL)
+        blocks += Block.Gap(8)
+        blocks += Block.Row(m.receipt, p.docNumberDisplay, bold = true)
+        blocks += Block.Row(m.date, Times.printed(Instant.fromEpochSeconds(p.occurredAt), zone))
+        blocks += Block.Row(m.cashier, p.operatorName)
+        blocks += Block.Row(m.counter, header.counter)
+        blocks += Block.Rule
+        blocks += Block.Row(m.customerLabel, p.customerName)
+        blocks += Block.Row(m.accountNoLabel, p.accountNo)
+        blocks += Block.Row(m.previousBalance, "LKR ${p.balanceBefore.display()}")
+        blocks += Block.Row("${m.amount} (${m.cash})", "LKR ${p.amount.display()}", TextSize.LARGE, bold = true)
+        blocks += Block.Row(m.newBalance, "LKR ${p.balanceAfter.display()}", bold = true)
+        p.reference?.takeIf { it.isNotBlank() }?.let { blocks += Block.Row(m.reason, it, TextSize.SMALL) }
+        blocks += Block.Rule
+        blocks += Block.Text(m.thanks, Align.CENTER, bold = true)
+        blocks += Block.Gap(24)
+        return ReceiptLayout(language, blocks)
+    }
+
     fun zReport(z: ZReport, header: SlipHeader, language: Language, zone: TimeZone): ReceiptLayout {
         val m = ReceiptMessages.of(language)
         val s = z.session
@@ -133,6 +166,9 @@ object ReceiptLayouts {
         blocks += Block.Rule
         blocks += Block.Row(m.sales, z.grossSales.display(), bold = true)
         blocks += Block.Row(m.cash, z.cashSales.display())
+        if (z.cashRepayments > Money.ZERO) {
+            blocks += Block.Row(m.khataRepayments, z.cashRepayments.display())
+        }
         blocks += Block.Row(m.float, z.floatAmount.display())
         if (z.drops > Money.ZERO) {
             blocks += Block.Row(m.drops, z.drops.display())

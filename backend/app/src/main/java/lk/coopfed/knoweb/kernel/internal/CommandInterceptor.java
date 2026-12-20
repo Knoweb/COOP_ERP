@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JavaType;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lk.coopfed.knoweb.kernel.api.CommandHandler;
 import lk.coopfed.knoweb.kernel.api.IdempotencyStore;
+import lk.coopfed.knoweb.kernel.api.PolicyClass;
 import lk.coopfed.knoweb.kernel.api.ProblemException;
 import lk.coopfed.knoweb.kernel.api.ScopeContext;
 import lk.coopfed.knoweb.kernel.internal.security.PermissionGate;
@@ -97,7 +98,10 @@ public class CommandInterceptor {
             checkPermission(call, scope);
         }
 
-        RequestData request = currentRequest();
+        // Device sync batches handle batch/bundle idempotency themselves (KernelDocumentBundleHandler /
+        // BatchIngestor); a post-ingest hook running inside an HTTP batch upload must not inherit
+        // the outer batch request's Idempotency-Key or require a human user on the device token.
+        RequestData request = (scope != null && scope.policyClass() == PolicyClass.DEVICE) ? null : currentRequest();
 
         if (request == null) {
             // K-03a covers commands that arrive over HTTP. A command from a sync batch, a job or a

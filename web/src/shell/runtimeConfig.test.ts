@@ -54,4 +54,16 @@ describe("runtime configuration", () => {
     window.__COOP_ERP_CONFIG__ = "nonsense" as never;
     expect(pageConfig()).toEqual({});
   });
+
+  it("extracts profile and hideHello when provided in /config.js", () => {
+    const page = {
+      apiBase: "https://app.coopfed.lk/api",
+      oidcAuthority: "https://app.coopfed.lk/auth/realms/coop",
+      oidcClientId: "coop-erp-web",
+      stepUpAcrValues: "",
+      profile: "prod",
+      hideHello: true
+    };
+    expect(resolveConfig(page, {})).toEqual(page);
+  });
 });

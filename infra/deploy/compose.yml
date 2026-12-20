@@ -79,9 +79,9 @@ services:
     logging: *logging
     <<: *hardened
     environment:
-      DB_HOST: postgres
-      DB_PORT: "5432"
-      DB_NAME: coop_erp
+      DB_HOST: ${POSTGRES_HOST:-postgres}
+      DB_PORT: "${POSTGRES_PORT:-5432}"
+      DB_NAME: ${POSTGRES_DB:-coop_erp}
       DB_USER: coop_app
       DB_PASSWORD: ${APP_DB_PASSWORD:?}
       AUTH_TYPE: scram-sha-256
@@ -115,20 +115,20 @@ services:
       timeout: 10s
       retries: 20
 
-  # The object store (attachments, printed PDFs), the same frozen Bitnami legacy image as the
-  # laptop stack (see infra/compose/compose.yml for why). The browser reaches its buckets
-  # through Caddy, by pre-signed URL only.
+  # The object store (attachments, printed PDFs).
+  # Maintained, digest-pinned MinIO image (PRD-14).
   minio:
-    image: bitnamilegacy/minio:2025.7.23-debian-12-r5
+    image: minio/minio:RELEASE.2024-11-07T00-52-07Z@sha256:7396603d9fe2d48bf560949d21ab669be1f600452e50ac0fb3ec120b0c5a085b
+    command: server /data
     restart: unless-stopped
     logging: *logging
     <<: *hardened
     environment:
       MINIO_ROOT_USER: coopminio
       MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?}
-      MINIO_BROWSER: "off"          # no console on a demo server
+      MINIO_BROWSER: "off"          # no console on a demo or prod server
     volumes:
-      - minio_data:/bitnami/minio/data
+      - minio_data:/data
     healthcheck:
       test: ["CMD-SHELL", "curl -sf http://localhost:9000/minio/health/live || exit 1"]
       interval: 10s
@@ -141,7 +141,7 @@ services:
   # (the clean-up of failed uploads deletes) in attachments, images and packages; write, read and
   # set retention in audit-anchors, never delete or bypass governance. Then it exits.
   minio-init:
-    image: bitnamilegacy/minio-client:2025.7.21-debian-12-r3
+    image: minio/mc:RELEASE.2024-11-05T11-41-28Z@sha256:07ec4169722ea0a9e8b7921a2c3f8732f91523ec9d936bbba2fc42bf2751cb2a
     restart: "no"
     logging: *logging
     <<: *hardened
@@ -153,16 +153,18 @@ services:
       MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?}
       MINIO_APP_USER: ${MINIO_APP_USER:?run bootstrap.sh or deploy.sh to add it to .env}
       MINIO_APP_PASSWORD: ${MINIO_APP_PASSWORD:?run bootstrap.sh or deploy.sh to add it to .env}
+      MINIO_HOST: ${MINIO_HOST:-minio}
+      MINIO_PORT: "${MINIO_PORT:-9000}"
     entrypoint:
       - /bin/sh
       - -c
       - |
         set -e
         for i in $$(seq 1 30); do
-          if mc alias set local http://minio:9000 "$$MINIO_ROOT_USER" "$$MINIO_ROOT_PASSWORD" >/dev/null 2>&1; then break; fi
+          if mc alias set local "http://$${MINIO_HOST}:$${MINIO_PORT}" "$$MINIO_ROOT_USER" "$$MINIO_ROOT_PASSWORD" >/dev/null 2>&1; then break; fi
           echo "waiting for minio ($$i)"; sleep 2
         done
-        mc alias set local http://minio:9000 "$$MINIO_ROOT_USER" "$$MINIO_ROOT_PASSWORD"
+        mc alias set local "http://$${MINIO_HOST}:$${MINIO_PORT}" "$$MINIO_ROOT_USER" "$$MINIO_ROOT_PASSWORD"
         mc mb --ignore-existing local/attachments local/images local/packages
         mc mb --ignore-existing --with-lock local/audit-anchors
         cat > /tmp/coop-erp-app.json <<'EOF'
@@ -212,7 +214,7 @@ services:
       KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN:-admin}
       KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?}
       KC_DB: postgres
-      KC_DB_URL: jdbc:postgresql://postgres:5432/keycloak
+      KC_DB_URL: jdbc:postgresql://${POSTGRES_HOST:-postgres}:${POSTGRES_PORT:-5432}/${KEYCLOAK_DB_NAME:-keycloak}
       KC_DB_USERNAME: keycloak
       KC_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD:?}
       KC_HTTP_ENABLED: "true"
@@ -230,6 +232,7 @@ services:
       KC_HOSTNAME_ADMIN: http://localhost:8081/auth
       # One node: no cluster discovery, the caches stay in this process.
       KC_CACHE: local
+      TZ: ${TZ:-Asia/Colombo}
     # Loopback only: reachable from the server itself (and so through an SSH tunnel), never from
     # the internet, unlike a 0.0.0.0 port, which Docker opens past ufw.
     ports:
@@ -255,9 +258,10 @@ services:
       start_period: 90s
 
   # Catches every mail of the demo; nothing leaves the server. Behind Caddy at /mail, with its
-  # own sign-in.
+  # own sign-in. Demo profile only (PRD-06).
   mailpit:
     image: axllent/mailpit:v1.31.4
+    profiles: ["demo"]
     restart: unless-stopped
     logging: *logging
     <<: *hardened
@@ -265,6 +269,7 @@ services:
       MP_WEBROOT: /mail
       MP_UI_AUTH: "${MAIL_USER:-mail}:${MAIL_PASSWORD:?}"
       MP_MAX_MESSAGES: "5000"
+      TZ: ${TZ:-Asia/Colombo}
     volumes:
       - mailpit_data:/data
     healthcheck:
@@ -293,36 +298,36 @@ services:
       COOP_ERP_SMTP_USERNAME: ${COOP_ERP_SMTP_USERNAME:-}
       COOP_ERP_SMTP_PASSWORD: ${COOP_ERP_SMTP_PASSWORD:-}
       COOP_ERP_SMTP_SECURITY: ${COOP_ERP_SMTP_SECURITY:-NONE}
-      OBJECT_STORE_ENDPOINT: http://minio:9000
+      OBJECT_STORE_ENDPOINT: http://${MINIO_HOST:-minio}:${MINIO_PORT:-9000}
       OBJECT_STORE_PUBLIC_ENDPOINT: ${PUBLIC_URL:?}
       # The backend's own object-store user (minio-init), not MinIO's root.
       OBJECT_STORE_ACCESS_KEY: ${MINIO_APP_USER:?}
       OBJECT_STORE_SECRET_KEY: ${MINIO_APP_PASSWORD:?}
-      DB_URL: jdbc:postgresql://pgbouncer:6432/coop_erp?prepareThreshold=0
+      DB_URL: jdbc:postgresql://${PGBOUNCER_HOST:-pgbouncer}:${PGBOUNCER_PORT:-6432}/${POSTGRES_DB:-coop_erp}?prepareThreshold=0
       DB_USER: coop_app
       DB_PASSWORD: ${APP_DB_PASSWORD:?}
-      MIGRATION_URL: jdbc:postgresql://postgres:5432/coop_erp
+      MIGRATION_URL: jdbc:postgresql://${POSTGRES_HOST:-postgres}:${POSTGRES_PORT:-5432}/${POSTGRES_DB:-coop_erp}
       MIGRATION_USER: coop_migrator
       MIGRATION_PASSWORD: ${MIGRATION_DB_PASSWORD:?}
-      COOP_ERP_RELAY_URL: jdbc:postgresql://postgres:5432/coop_erp
+      COOP_ERP_RELAY_URL: jdbc:postgresql://${POSTGRES_HOST:-postgres}:${POSTGRES_PORT:-5432}/${POSTGRES_DB:-coop_erp}
       COOP_ERP_RELAY_USER: coop_relay
       COOP_ERP_RELAY_PASSWORD: ${RELAY_DB_PASSWORD:?}
       # Tokens carry the public issuer; the keys and the admin API are fetched inside the network.
       OIDC_ISSUER: ${PUBLIC_URL:?}/auth/realms/coop
-      OIDC_JWK_SET_URI: http://keycloak:8080/auth/realms/coop/protocol/openid-connect/certs
+      OIDC_JWK_SET_URI: http://${KEYCLOAK_HOST:-keycloak}:${KEYCLOAK_PORT:-8080}/auth/realms/coop/protocol/openid-connect/certs
       OIDC_STEP_UP_URL: ${PUBLIC_URL:?}/auth/realms/coop/protocol/openid-connect/auth
       OIDC_TOKEN_ENDPOINT: ${PUBLIC_URL:?}/auth/realms/coop/protocol/openid-connect/token
-      OIDC_ADMIN_URL: http://keycloak:8080/auth
+      OIDC_ADMIN_URL: http://${KEYCLOAK_HOST:-keycloak}:${KEYCLOAK_PORT:-8080}/auth
       OIDC_ADMIN_CLIENT_SECRET: ${KEYCLOAK_BACKEND_CLIENT_SECRET:?}
       COOP_ERP_ENFORCE_PERMISSIONS: "true"
       # DEMO ONLY. The demo realm has no second factor (OTP), so a fresh password sign-in counts
       # as the step-up, exactly as on a laptop. A real environment sets this false and gives the
       # realm a second factor (application.yml, coop-erp.security.mfa).
-      COOP_ERP_MFA_PASSWORD_REAUTH_COUNTS: "true"
+      COOP_ERP_MFA_PASSWORD_REAUTH_COUNTS: ${COOP_ERP_MFA_PASSWORD_REAUTH_COUNTS:-true}
       # The second opt-in a public issuer needs for the line above, or the backend refuses to
       # start (wave 2, D-5: docs/progress/deviations/2026-10-06-wave2-deploy-kit.md (5)). This
       # file only; staging and production get a realm with OTP and both lines removed.
-      COOP_ERP_MFA_PASSWORD_REAUTH_PUBLIC_ACK: demo-data-only
+      COOP_ERP_MFA_PASSWORD_REAUTH_PUBLIC_ACK: ${COOP_ERP_MFA_PASSWORD_REAUTH_PUBLIC_ACK:-demo-data-only}
       # The server's own till snapshot signing key pair, generated by bootstrap.sh; never the
       # development key of infra/compose.
       SYNC_SIGNING_PRIVATE_KEY: ${SYNC_SIGNING_PRIVATE_KEY:?}
@@ -333,13 +338,15 @@ services:
       # The NIC pepper (m7customers, coop-erp.customers.nic-pepper): no default on a public
       # issuer, so a missing value stops compose here instead of the backend at its start.
       COOP_ERP_CUSTOMERS_NIC_PEPPER: ${COOP_ERP_CUSTOMERS_NIC_PEPPER:?}
-      RABBITMQ_HOST: rabbitmq
-      RABBITMQ_PORT: "5672"
+      RABBITMQ_HOST: ${RABBITMQ_HOST:-rabbitmq}
+      RABBITMQ_PORT: "${RABBITMQ_PORT:-5672}"
       RABBITMQ_USER: coop
       RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:?}
       WEB_ALLOWED_ORIGINS: ${PUBLIC_URL:?}
       # The production default, said out loud: a migration older than one applied stops the start.
       MIGRATION_OUT_OF_ORDER: "false"
+      TZ: ${TZ:-Asia/Colombo}
+      COOP_ERP_BUSINESS_TIMEZONE: ${COOP_ERP_BUSINESS_TIMEZONE:-Asia/Colombo}
     depends_on:
       postgres:
         condition: service_healthy
@@ -392,6 +399,7 @@ services:
         condition: service_healthy
       mailpit:
         condition: service_healthy
+        required: false
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:2019/config/"]
       interval: 15s

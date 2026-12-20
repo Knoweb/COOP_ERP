@@ -64,9 +64,13 @@ object TillDatabaseMigrator {
                 return true
             }
 
-            // Database was created at v1 before version tracking was introduced.
-            // Check if v2 tables are already present (e.g. if created with latest schema directly)
+            // Database was created at v1/v2 before version tracking was introduced.
+            if (hasTable(driver, "customer_payments")) {
+                setVersion(driver, TARGET_VERSION)
+                return true
+            }
             if (hasTable(driver, "document_lines")) {
+                TillDatabase.Schema.migrate(driver, oldVersion = 2L, newVersion = TARGET_VERSION)
                 setVersion(driver, TARGET_VERSION)
                 return true
             }

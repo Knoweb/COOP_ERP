@@ -8,26 +8,178 @@
   "resetPasswordAllowed": false,
   "loginWithEmailAllowed": false,
   "internationalizationEnabled": true,
-  "supportedLocales": ["en", "si", "ta"],
+  "supportedLocales": [
+    "en",
+    "si",
+    "ta"
+  ],
   "defaultLocale": "en",
   "localizationTexts": {
-    "en": { "locale_en": "English", "locale_si": "සිංහල", "locale_ta": "தமிழ்" },
-    "si": { "locale_en": "English", "locale_si": "සිංහල", "locale_ta": "தமிழ்" },
-    "ta": { "locale_en": "English", "locale_si": "සිංහල", "locale_ta": "தமிழ்" }
+    "en": {
+      "locale_en": "English",
+      "locale_si": "සිංහල",
+      "locale_ta": "தமிழ்"
+    },
+    "si": {
+      "locale_en": "English",
+      "locale_si": "සිංහල",
+      "locale_ta": "தமிழ்"
+    },
+    "ta": {
+      "locale_en": "English",
+      "locale_si": "සිංහල",
+      "locale_ta": "தமிழ்"
+    }
   },
   "accessTokenLifespan": 900,
+  "otpPolicyType": "totp",
+  "otpPolicyAlgorithm": "HmacSHA1",
+  "otpPolicyInitialCounter": 0,
+  "otpPolicyDigits": 6,
+  "otpPolicyLookAheadWindow": 1,
+  "otpPolicyPeriod": 30,
+  "attributes": {
+    "acr.loa.map": "{\"1\":1,\"loa1\":1,\"2\":2,\"loa2\":2,\"aal2\":2,\"mfa\":2,\"otp\":2}"
+  },
+  "browserFlow": "browser-stepup",
+  "authenticationFlows": [
+    {
+      "alias": "browser-stepup",
+      "description": "Browser flow with conditional LoA step-up",
+      "providerId": "basic-flow",
+      "topLevel": true,
+      "builtIn": false,
+      "authenticationExecutions": [
+        {
+          "authenticator": "auth-cookie",
+          "authenticatorFlow": false,
+          "requirement": "ALTERNATIVE",
+          "priority": 10,
+          "userSetupAllowed": false
+        },
+        {
+          "flowAlias": "browser-stepup-forms",
+          "authenticatorFlow": true,
+          "requirement": "ALTERNATIVE",
+          "priority": 20,
+          "userSetupAllowed": false
+        }
+      ]
+    },
+    {
+      "alias": "browser-stepup-forms",
+      "description": "Username/password (LoA 1) and conditional OTP (LoA 2)",
+      "providerId": "basic-flow",
+      "topLevel": false,
+      "builtIn": false,
+      "authenticationExecutions": [
+        {
+          "flowAlias": "browser-stepup-loa1",
+          "authenticatorFlow": true,
+          "requirement": "CONDITIONAL",
+          "priority": 10,
+          "userSetupAllowed": false
+        },
+        {
+          "flowAlias": "browser-stepup-loa2",
+          "authenticatorFlow": true,
+          "requirement": "CONDITIONAL",
+          "priority": 20,
+          "userSetupAllowed": false
+        }
+      ]
+    },
+    {
+      "alias": "browser-stepup-loa1",
+      "description": "LoA 1 password authentication",
+      "providerId": "basic-flow",
+      "topLevel": false,
+      "builtIn": false,
+      "authenticationExecutions": [
+        {
+          "authenticator": "conditional-level-of-authentication",
+          "authenticatorFlow": false,
+          "requirement": "REQUIRED",
+          "priority": 10,
+          "userSetupAllowed": false,
+          "authenticatorConfig": "loa-1-config"
+        },
+        {
+          "authenticator": "auth-username-password-form",
+          "authenticatorFlow": false,
+          "requirement": "REQUIRED",
+          "priority": 20,
+          "userSetupAllowed": false
+        }
+      ]
+    },
+    {
+      "alias": "browser-stepup-loa2",
+      "description": "LoA 2 TOTP step-up authentication",
+      "providerId": "basic-flow",
+      "topLevel": false,
+      "builtIn": false,
+      "authenticationExecutions": [
+        {
+          "authenticator": "conditional-level-of-authentication",
+          "authenticatorFlow": false,
+          "requirement": "REQUIRED",
+          "priority": 10,
+          "userSetupAllowed": false,
+          "authenticatorConfig": "loa-2-config"
+        },
+        {
+          "authenticator": "auth-otp-form",
+          "authenticatorFlow": false,
+          "requirement": "REQUIRED",
+          "priority": 20,
+          "userSetupAllowed": false
+        }
+      ]
+    }
+  ],
+  "authenticatorConfig": [
+    {
+      "alias": "loa-1-config",
+      "config": {
+        "loa-condition-level": "1",
+        "loa-max-age": "36000"
+      }
+    },
+    {
+      "alias": "loa-2-config",
+      "config": {
+        "loa-condition-level": "2",
+        "loa-max-age": "43200"
+      }
+    }
+  ],
   "roles": {
     "realm": [
-      { "name": "fed-admin", "description": "Federation administrator (development)" },
-      { "name": "mpcs-admin", "description": "MPCS administrator (development)" },
-      { "name": "cashier", "description": "Shop cashier (development)" }
+      {
+        "name": "fed-admin",
+        "description": "Federation administrator (development)"
+      },
+      {
+        "name": "mpcs-admin",
+        "description": "MPCS administrator (development)"
+      },
+      {
+        "name": "cashier",
+        "description": "Shop cashier (development)"
+      }
     ]
-  },  "components": {
+  },
+  "components": {
     "org.keycloak.userprofile.UserProfileProvider": [
       {
         "providerId": "declarative-user-profile",
         "subComponents": {},
-        "config": { "kc.user.profile.config": ["{\"attributes\":[{\"name\":\"username\",\"displayName\":\"${username}\",\"validations\":{\"length\":{\"min\":3,\"max\":255},\"username-prohibited-characters\":{},\"up-username-not-idn-homograph\":{}},\"permissions\":{\"view\":[\"admin\",\"user\"],\"edit\":[\"admin\",\"user\"]},\"multivalued\":false},{\"name\":\"email\",\"displayName\":\"${email}\",\"validations\":{\"email\":{},\"length\":{\"max\":255}},\"permissions\":{\"view\":[\"admin\",\"user\"],\"edit\":[\"admin\",\"user\"]},\"multivalued\":false},{\"name\":\"firstName\",\"displayName\":\"${firstName}\",\"validations\":{\"length\":{\"max\":255},\"person-name-prohibited-characters\":{}},\"permissions\":{\"view\":[\"admin\",\"user\"],\"edit\":[\"admin\",\"user\"]},\"multivalued\":false},{\"name\":\"lastName\",\"displayName\":\"${lastName}\",\"validations\":{\"length\":{\"max\":255},\"person-name-prohibited-characters\":{}},\"permissions\":{\"view\":[\"admin\",\"user\"],\"edit\":[\"admin\",\"user\"]},\"multivalued\":false},{\"name\":\"uid\",\"permissions\":{\"view\":[\"admin\",\"user\"],\"edit\":[\"admin\"]},\"multivalued\":false},{\"name\":\"locale\",\"permissions\":{\"view\":[\"admin\",\"user\"],\"edit\":[\"admin\"]},\"multivalued\":false},{\"name\":\"ent\",\"permissions\":{\"view\":[\"admin\",\"user\"],\"edit\":[\"admin\"]},\"multivalued\":false},{\"name\":\"cls\",\"permissions\":{\"view\":[\"admin\",\"user\"],\"edit\":[\"admin\"]},\"multivalued\":false}],\"groups\":[{\"name\":\"user-metadata\",\"displayHeader\":\"User metadata\",\"displayDescription\":\"Attributes, which refer to user metadata\"}],\"unmanagedAttributePolicy\":\"ADMIN_EDIT\"}"] }
+        "config": {
+          "kc.user.profile.config": [
+            "{\"attributes\":[{\"name\":\"username\",\"displayName\":\"${username}\",\"validations\":{\"length\":{\"min\":3,\"max\":255},\"username-prohibited-characters\":{},\"up-username-not-idn-homograph\":{}},\"permissions\":{\"view\":[\"admin\",\"user\"],\"edit\":[\"admin\",\"user\"]},\"multivalued\":false},{\"name\":\"email\",\"displayName\":\"${email}\",\"validations\":{\"email\":{},\"length\":{\"max\":255}},\"permissions\":{\"view\":[\"admin\",\"user\"],\"edit\":[\"admin\",\"user\"]},\"multivalued\":false},{\"name\":\"firstName\",\"displayName\":\"${firstName}\",\"validations\":{\"length\":{\"max\":255},\"person-name-prohibited-characters\":{}},\"permissions\":{\"view\":[\"admin\",\"user\"],\"edit\":[\"admin\",\"user\"]},\"multivalued\":false},{\"name\":\"lastName\",\"displayName\":\"${lastName}\",\"validations\":{\"length\":{\"max\":255},\"person-name-prohibited-characters\":{}},\"permissions\":{\"view\":[\"admin\",\"user\"],\"edit\":[\"admin\",\"user\"]},\"multivalued\":false},{\"name\":\"uid\",\"permissions\":{\"view\":[\"admin\",\"user\"],\"edit\":[\"admin\"]},\"multivalued\":false},{\"name\":\"locale\",\"permissions\":{\"view\":[\"admin\",\"user\"],\"edit\":[\"admin\"]},\"multivalued\":false},{\"name\":\"ent\",\"permissions\":{\"view\":[\"admin\",\"user\"],\"edit\":[\"admin\"]},\"multivalued\":false},{\"name\":\"cls\",\"permissions\":{\"view\":[\"admin\",\"user\"],\"edit\":[\"admin\"]},\"multivalued\":false}],\"groups\":[{\"name\":\"user-metadata\",\"displayHeader\":\"User metadata\",\"displayDescription\":\"Attributes, which refer to user metadata\"}],\"unmanagedAttributePolicy\":\"ADMIN_EDIT\"}"
+          ]
+        }
       }
     ]
   },
@@ -43,8 +195,12 @@
       "serviceAccountsEnabled": false,
       "rootUrl": "http://localhost:5173",
       "baseUrl": "/",
-      "redirectUris": ["http://localhost:5173/*"],
-      "webOrigins": ["http://localhost:5173"],
+      "redirectUris": [
+        "http://localhost:5173/*"
+      ],
+      "webOrigins": [
+        "http://localhost:5173"
+      ],
       "attributes": {
         "pkce.code.challenge.method": "S256",
         "post.logout.redirect.uris": "http://localhost:5173/*"
@@ -94,7 +250,14 @@
           "protocol": "openid-connect",
           "protocolMapper": "oidc-usermodel-attribute-mapper",
           "consentRequired": false,
-          "config": { "user.attribute": "uid", "claim.name": "uid", "jsonType.label": "String", "access.token.claim": "true", "id.token.claim": "true", "userinfo.token.claim": "false" }
+          "config": {
+            "user.attribute": "uid",
+            "claim.name": "uid",
+            "jsonType.label": "String",
+            "access.token.claim": "true",
+            "id.token.claim": "true",
+            "userinfo.token.claim": "false"
+          }
         },
         {
           "name": "roles (realm roles)",
@@ -127,7 +290,6 @@
   "users": [
     {
       "id": "0190f000-0000-7000-8000-0000000000a1",
-
       "username": "fed-admin",
       "enabled": true,
       "emailVerified": true,
@@ -135,16 +297,29 @@
       "firstName": "Federation",
       "lastName": "Admin",
       "attributes": {
-        "locale": ["en"],
-        "ent": ["0190f000-0000-7000-8000-000000000001"],
-        "cls": ["FEDERATION_VIEW"]
+        "locale": [
+          "en"
+        ],
+        "ent": [
+          "0190f000-0000-7000-8000-000000000001"
+        ],
+        "cls": [
+          "FEDERATION_VIEW"
+        ]
       },
-      "credentials": [{ "type": "password", "value": "dev", "temporary": false }],
-      "realmRoles": ["fed-admin"]
+      "credentials": [
+        {
+          "type": "password",
+          "value": "dev",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "fed-admin"
+      ]
     },
     {
       "id": "0190f000-0000-7000-8000-0000000000a2",
-
       "username": "fed-officer",
       "enabled": true,
       "emailVerified": true,
@@ -152,16 +327,35 @@
       "firstName": "Federation",
       "lastName": "Officer",
       "attributes": {
-        "locale": ["en"],
-        "ent": ["0190f000-0000-7000-8000-000000000001"],
-        "cls": ["OWN"]
+        "locale": [
+          "en"
+        ],
+        "ent": [
+          "0190f000-0000-7000-8000-000000000001"
+        ],
+        "cls": [
+          "OWN"
+        ]
       },
-      "credentials": [{ "type": "password", "value": "dev", "temporary": false }],
-      "realmRoles": ["fed-admin"]
+      "credentials": [
+        {
+          "type": "password",
+          "value": "dev",
+          "temporary": false
+        },
+        {
+          "type": "otp",
+          "userLabel": "Authenticator",
+          "secretData": "{\"value\":\"12345678901234567890\"}",
+          "credentialData": "{\"subType\":\"totp\",\"digits\":6,\"period\":30,\"algorithm\":\"HmacSHA1\"}"
+        }
+      ],
+      "realmRoles": [
+        "fed-admin"
+      ]
     },
     {
       "id": "0190f000-0000-7000-8000-0000000000a3",
-
       "username": "mpcs-admin",
       "enabled": true,
       "emailVerified": true,
@@ -169,16 +363,29 @@
       "firstName": "MPCS",
       "lastName": "Admin",
       "attributes": {
-        "locale": ["si"],
-        "ent": ["0190f000-0000-7000-8000-000000000002"],
-        "cls": ["OWN"]
+        "locale": [
+          "si"
+        ],
+        "ent": [
+          "0190f000-0000-7000-8000-000000000002"
+        ],
+        "cls": [
+          "OWN"
+        ]
       },
-      "credentials": [{ "type": "password", "value": "dev", "temporary": false }],
-      "realmRoles": ["mpcs-admin"]
+      "credentials": [
+        {
+          "type": "password",
+          "value": "dev",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "mpcs-admin"
+      ]
     },
     {
       "id": "0190f000-0000-7000-8000-0000000000a4",
-
       "username": "cashier",
       "enabled": true,
       "emailVerified": true,
@@ -186,12 +393,26 @@
       "firstName": "Shop",
       "lastName": "Cashier",
       "attributes": {
-        "locale": ["ta"],
-        "ent": ["0190f000-0000-7000-8000-000000000002"],
-        "cls": ["OWN"]
+        "locale": [
+          "ta"
+        ],
+        "ent": [
+          "0190f000-0000-7000-8000-000000000002"
+        ],
+        "cls": [
+          "OWN"
+        ]
       },
-      "credentials": [{ "type": "password", "value": "dev", "temporary": false }],
-      "realmRoles": ["cashier"]
+      "credentials": [
+        {
+          "type": "password",
+          "value": "dev",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "cashier"
+      ]
     },
     {
       "id": "0190f0de-0000-7000-8000-000000000201",
@@ -202,11 +423,23 @@
       "firstName": "Nirmala",
       "lastName": "Perera",
       "attributes": {
-        "locale": ["en"],
-        "ent": ["0190f000-0000-7000-8000-000000000001"],
-        "cls": ["OWN"]
+        "locale": [
+          "en"
+        ],
+        "ent": [
+          "0190f000-0000-7000-8000-000000000001"
+        ],
+        "cls": [
+          "OWN"
+        ]
       },
-      "credentials": [{ "type": "password", "value": "demo", "temporary": false }]
+      "credentials": [
+        {
+          "type": "password",
+          "value": "demo",
+          "temporary": false
+        }
+      ]
     },
     {
       "id": "0190f0de-0000-7000-8000-000000000202",
@@ -217,11 +450,23 @@
       "firstName": "Suresh",
       "lastName": "Fernando",
       "attributes": {
-        "locale": ["en"],
-        "ent": ["0190f000-0000-7000-8000-000000000001"],
-        "cls": ["OWN"]
+        "locale": [
+          "en"
+        ],
+        "ent": [
+          "0190f000-0000-7000-8000-000000000001"
+        ],
+        "cls": [
+          "OWN"
+        ]
       },
-      "credentials": [{ "type": "password", "value": "demo", "temporary": false }]
+      "credentials": [
+        {
+          "type": "password",
+          "value": "demo",
+          "temporary": false
+        }
+      ]
     },
     {
       "id": "0190f0de-0000-7000-8000-000000000203",
@@ -232,11 +477,23 @@
       "firstName": "Kamal",
       "lastName": "Jayasinghe",
       "attributes": {
-        "locale": ["si"],
-        "ent": ["0190f000-0000-7000-8000-000000000001"],
-        "cls": ["OWN"]
+        "locale": [
+          "si"
+        ],
+        "ent": [
+          "0190f000-0000-7000-8000-000000000001"
+        ],
+        "cls": [
+          "OWN"
+        ]
       },
-      "credentials": [{ "type": "password", "value": "demo", "temporary": false }]
+      "credentials": [
+        {
+          "type": "password",
+          "value": "demo",
+          "temporary": false
+        }
+      ]
     },
     {
       "id": "0190f0de-0000-7000-8000-000000000204",
@@ -247,11 +504,23 @@
       "firstName": "Tharindu",
       "lastName": "Silva",
       "attributes": {
-        "locale": ["en"],
-        "ent": ["0190f000-0000-7000-8000-000000000001"],
-        "cls": ["OWN"]
+        "locale": [
+          "en"
+        ],
+        "ent": [
+          "0190f000-0000-7000-8000-000000000001"
+        ],
+        "cls": [
+          "OWN"
+        ]
       },
-      "credentials": [{ "type": "password", "value": "demo", "temporary": false }]
+      "credentials": [
+        {
+          "type": "password",
+          "value": "demo",
+          "temporary": false
+        }
+      ]
     },
     {
       "id": "0190f0de-0000-7000-8000-000000000205",
@@ -262,11 +531,23 @@
       "firstName": "Fathima",
       "lastName": "Rizwan",
       "attributes": {
-        "locale": ["en"],
-        "ent": ["0190f000-0000-7000-8000-000000000001"],
-        "cls": ["OWN"]
+        "locale": [
+          "en"
+        ],
+        "ent": [
+          "0190f000-0000-7000-8000-000000000001"
+        ],
+        "cls": [
+          "OWN"
+        ]
       },
-      "credentials": [{ "type": "password", "value": "demo", "temporary": false }]
+      "credentials": [
+        {
+          "type": "password",
+          "value": "demo",
+          "temporary": false
+        }
+      ]
     },
     {
       "id": "0190f0de-0000-7000-8000-000000000211",
@@ -277,11 +558,23 @@
       "firstName": "Chaminda",
       "lastName": "Rathnayake",
       "attributes": {
-        "locale": ["si"],
-        "ent": ["0190f0de-0000-7000-8000-0000000000e1"],
-        "cls": ["OWN"]
+        "locale": [
+          "si"
+        ],
+        "ent": [
+          "0190f0de-0000-7000-8000-0000000000e1"
+        ],
+        "cls": [
+          "OWN"
+        ]
       },
-      "credentials": [{ "type": "password", "value": "demo", "temporary": false }]
+      "credentials": [
+        {
+          "type": "password",
+          "value": "demo",
+          "temporary": false
+        }
+      ]
     },
     {
       "id": "0190f0de-0000-7000-8000-000000000212",
@@ -292,11 +585,23 @@
       "firstName": "Lasantha",
       "lastName": "Herath",
       "attributes": {
-        "locale": ["si"],
-        "ent": ["0190f0de-0000-7000-8000-0000000000e1"],
-        "cls": ["OWN"]
+        "locale": [
+          "si"
+        ],
+        "ent": [
+          "0190f0de-0000-7000-8000-0000000000e1"
+        ],
+        "cls": [
+          "OWN"
+        ]
       },
-      "credentials": [{ "type": "password", "value": "demo", "temporary": false }]
+      "credentials": [
+        {
+          "type": "password",
+          "value": "demo",
+          "temporary": false
+        }
+      ]
     },
     {
       "id": "0190f0de-0000-7000-8000-000000000213",
@@ -307,11 +612,23 @@
       "firstName": "Dilani",
       "lastName": "Wijesekara",
       "attributes": {
-        "locale": ["si"],
-        "ent": ["0190f0de-0000-7000-8000-0000000000e1"],
-        "cls": ["OWN"]
+        "locale": [
+          "si"
+        ],
+        "ent": [
+          "0190f0de-0000-7000-8000-0000000000e1"
+        ],
+        "cls": [
+          "OWN"
+        ]
       },
-      "credentials": [{ "type": "password", "value": "demo", "temporary": false }]
+      "credentials": [
+        {
+          "type": "password",
+          "value": "demo",
+          "temporary": false
+        }
+      ]
     },
     {
       "id": "0190f0de-0000-7000-8000-000000000221",
@@ -322,11 +639,23 @@
       "firstName": "Kumaran",
       "lastName": "Sivalingam",
       "attributes": {
-        "locale": ["ta"],
-        "ent": ["0190f0de-0000-7000-8000-0000000000e2"],
-        "cls": ["OWN"]
+        "locale": [
+          "ta"
+        ],
+        "ent": [
+          "0190f0de-0000-7000-8000-0000000000e2"
+        ],
+        "cls": [
+          "OWN"
+        ]
       },
-      "credentials": [{ "type": "password", "value": "demo", "temporary": false }]
+      "credentials": [
+        {
+          "type": "password",
+          "value": "demo",
+          "temporary": false
+        }
+      ]
     },
     {
       "id": "0190f0de-0000-7000-8000-000000000222",
@@ -337,11 +666,23 @@
       "firstName": "Arun",
       "lastName": "Thevarajah",
       "attributes": {
-        "locale": ["ta"],
-        "ent": ["0190f0de-0000-7000-8000-0000000000e2"],
-        "cls": ["OWN"]
+        "locale": [
+          "ta"
+        ],
+        "ent": [
+          "0190f0de-0000-7000-8000-0000000000e2"
+        ],
+        "cls": [
+          "OWN"
+        ]
       },
-      "credentials": [{ "type": "password", "value": "demo", "temporary": false }]
+      "credentials": [
+        {
+          "type": "password",
+          "value": "demo",
+          "temporary": false
+        }
+      ]
     },
     {
       "id": "0190f0de-0000-7000-8000-000000000223",
@@ -352,11 +693,23 @@
       "firstName": "Priya",
       "lastName": "Nadarajah",
       "attributes": {
-        "locale": ["ta"],
-        "ent": ["0190f0de-0000-7000-8000-0000000000e2"],
-        "cls": ["OWN"]
+        "locale": [
+          "ta"
+        ],
+        "ent": [
+          "0190f0de-0000-7000-8000-0000000000e2"
+        ],
+        "cls": [
+          "OWN"
+        ]
       },
-      "credentials": [{ "type": "password", "value": "demo", "temporary": false }]
+      "credentials": [
+        {
+          "type": "password",
+          "value": "demo",
+          "temporary": false
+        }
+      ]
     },
     {
       "id": "0190f0de-0000-7000-8000-000000000231",
@@ -367,11 +720,23 @@
       "firstName": "Sandya",
       "lastName": "Kumari",
       "attributes": {
-        "locale": ["si"],
-        "ent": ["0190f0de-0000-7000-8000-0000000000e3"],
-        "cls": ["OWN"]
+        "locale": [
+          "si"
+        ],
+        "ent": [
+          "0190f0de-0000-7000-8000-0000000000e3"
+        ],
+        "cls": [
+          "OWN"
+        ]
       },
-      "credentials": [{ "type": "password", "value": "demo", "temporary": false }]
+      "credentials": [
+        {
+          "type": "password",
+          "value": "demo",
+          "temporary": false
+        }
+      ]
     },
     {
       "id": "0190f0de-0000-7000-8000-000000000232",
@@ -382,11 +747,23 @@
       "firstName": "Ruwan",
       "lastName": "Dissanayake",
       "attributes": {
-        "locale": ["si"],
-        "ent": ["0190f0de-0000-7000-8000-0000000000e3"],
-        "cls": ["OWN"]
+        "locale": [
+          "si"
+        ],
+        "ent": [
+          "0190f0de-0000-7000-8000-0000000000e3"
+        ],
+        "cls": [
+          "OWN"
+        ]
       },
-      "credentials": [{ "type": "password", "value": "demo", "temporary": false }]
+      "credentials": [
+        {
+          "type": "password",
+          "value": "demo",
+          "temporary": false
+        }
+      ]
     },
     {
       "id": "0190f0de-0000-7000-8000-000000000233",
@@ -397,11 +774,23 @@
       "firstName": "Malani",
       "lastName": "Gunawardena",
       "attributes": {
-        "locale": ["si"],
-        "ent": ["0190f0de-0000-7000-8000-0000000000e3"],
-        "cls": ["OWN"]
+        "locale": [
+          "si"
+        ],
+        "ent": [
+          "0190f0de-0000-7000-8000-0000000000e3"
+        ],
+        "cls": [
+          "OWN"
+        ]
       },
-      "credentials": [{ "type": "password", "value": "demo", "temporary": false }]
+      "credentials": [
+        {
+          "type": "password",
+          "value": "demo",
+          "temporary": false
+        }
+      ]
     },
     {
       "id": "0190f0de-0000-7000-8000-000000000234",
@@ -412,11 +801,23 @@
       "firstName": "Shanthi",
       "lastName": "Wijeratne",
       "attributes": {
-        "locale": ["si"],
-        "ent": ["0190f0de-0000-7000-8000-0000000000e3"],
-        "cls": ["OWN"]
+        "locale": [
+          "si"
+        ],
+        "ent": [
+          "0190f0de-0000-7000-8000-0000000000e3"
+        ],
+        "cls": [
+          "OWN"
+        ]
       },
-      "credentials": [{ "type": "password", "value": "demo", "temporary": false }]
+      "credentials": [
+        {
+          "type": "password",
+          "value": "demo",
+          "temporary": false
+        }
+      ]
     },
     {
       "id": "0190f0de-0000-7000-8000-000000000242",
@@ -427,11 +828,23 @@
       "firstName": "Nimal",
       "lastName": "Bandara",
       "attributes": {
-        "locale": ["si"],
-        "ent": ["0190f0de-0000-7000-8000-0000000000e4"],
-        "cls": ["OWN"]
+        "locale": [
+          "si"
+        ],
+        "ent": [
+          "0190f0de-0000-7000-8000-0000000000e4"
+        ],
+        "cls": [
+          "OWN"
+        ]
       },
-      "credentials": [{ "type": "password", "value": "demo", "temporary": false }]
+      "credentials": [
+        {
+          "type": "password",
+          "value": "demo",
+          "temporary": false
+        }
+      ]
     },
     {
       "id": "0190f0de-0000-7000-8000-000000000252",
@@ -442,11 +855,23 @@
       "firstName": "Selvaraj",
       "lastName": "Yogarajah",
       "attributes": {
-        "locale": ["ta"],
-        "ent": ["0190f0de-0000-7000-8000-0000000000e5"],
-        "cls": ["OWN"]
+        "locale": [
+          "ta"
+        ],
+        "ent": [
+          "0190f0de-0000-7000-8000-0000000000e5"
+        ],
+        "cls": [
+          "OWN"
+        ]
       },
-      "credentials": [{ "type": "password", "value": "demo", "temporary": false }]
+      "credentials": [
+        {
+          "type": "password",
+          "value": "demo",
+          "temporary": false
+        }
+      ]
     },
     {
       "id": "0190f0de-0000-7000-8000-000000000243",
@@ -457,11 +882,23 @@
       "firstName": "Dilrukshi",
       "lastName": "Senanayake",
       "attributes": {
-        "locale": ["si"],
-        "ent": ["0190f0de-0000-7000-8000-0000000000e4"],
-        "cls": ["OWN"]
+        "locale": [
+          "si"
+        ],
+        "ent": [
+          "0190f0de-0000-7000-8000-0000000000e4"
+        ],
+        "cls": [
+          "OWN"
+        ]
       },
-      "credentials": [{ "type": "password", "value": "demo", "temporary": false }]
+      "credentials": [
+        {
+          "type": "password",
+          "value": "demo",
+          "temporary": false
+        }
+      ]
     },
     {
       "id": "0190f0de-0000-7000-8000-000000000253",
@@ -472,17 +909,38 @@
       "firstName": "Tharshini",
       "lastName": "Kanagaratnam",
       "attributes": {
-        "locale": ["ta"],
-        "ent": ["0190f0de-0000-7000-8000-0000000000e5"],
-        "cls": ["OWN"]
+        "locale": [
+          "ta"
+        ],
+        "ent": [
+          "0190f0de-0000-7000-8000-0000000000e5"
+        ],
+        "cls": [
+          "OWN"
+        ]
       },
-      "credentials": [{ "type": "password", "value": "demo", "temporary": false }]
+      "credentials": [
+        {
+          "type": "password",
+          "value": "demo",
+          "temporary": false
+        }
+      ]
     },
     {
       "username": "service-account-coop-erp-backend",
       "enabled": true,
       "serviceAccountClientId": "coop-erp-backend",
-      "clientRoles": { "realm-management": ["manage-users", "view-users", "query-users", "manage-clients", "view-clients", "query-clients"] }
+      "clientRoles": {
+        "realm-management": [
+          "manage-users",
+          "view-users",
+          "query-users",
+          "manage-clients",
+          "view-clients",
+          "query-clients"
+        ]
+      }
     }
   ]
 }
