@@ -115,9 +115,10 @@ export function RolesPage() {
               </label>
             </div>
             <div className="roles-filter-bar__control">
-              <label className="modern-field">
+              <div className="modern-field">
                 <span className="modern-field__label party-filter-label">{t("party.roles.filter.type").text}</span>
                 <CustomSelect
+                  id="roles-type-filter"
                   value={typeFilter}
                   onChange={(val) => setTypeFilter(val)}
                   ariaLabel={t("party.roles.filter.type").text}
@@ -127,12 +128,13 @@ export function RolesPage() {
                     { value: "own", label: t("party.roles.filter.type.own").text }
                   ]}
                 />
-              </label>
+              </div>
             </div>
             <div className="roles-filter-bar__control">
-              <label className="modern-field">
+              <div className="modern-field">
                 <span className="modern-field__label party-filter-label">{t("party.roles.filter.status").text}</span>
                 <CustomSelect
+                  id="roles-status-filter"
                   value={statusFilter}
                   onChange={(val) => setStatusFilter(val)}
                   ariaLabel={t("party.roles.filter.status").text}
@@ -142,7 +144,7 @@ export function RolesPage() {
                     { value: "RETIRED", label: t("party.roles.status.RETIRED").text }
                   ]}
                 />
-              </label>
+              </div>
             </div>
             {hasFilters && (
               <div className="roles-filter-bar__actions">

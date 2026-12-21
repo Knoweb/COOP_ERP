@@ -318,7 +318,7 @@ function UserRoles({ userId, deactivated }: { userId: string; deactivated: boole
       {!deactivated && (
         <form onSubmit={submit} className="party-form-row party-assign-form" aria-labelledby="party-assign-title">
           <h3 id="party-assign-title">{t("party.roles.assign.title").text}</h3>
-          <label className="party-form-field">
+          <div className="party-form-field">
             <span>{t("party.roles.role").text}</span>
             <CustomSelect
               value={roleId}
@@ -332,8 +332,8 @@ function UserRoles({ userId, deactivated }: { userId: string; deactivated: boole
                 }))
               ]}
             />
-          </label>
-          <label className="party-form-field">
+          </div>
+          <div className="party-form-field">
             <span>{t("party.roles.where").text}</span>
             <CustomSelect
               value={locationId}
@@ -347,7 +347,7 @@ function UserRoles({ userId, deactivated }: { userId: string; deactivated: boole
                 }))
               ]}
             />
-          </label>
+          </div>
           <button type="submit" className="modern-btn" disabled={!roleId || assign.isPending}>
             {t("party.roles.assign").text}
           </button>

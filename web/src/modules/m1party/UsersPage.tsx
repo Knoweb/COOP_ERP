@@ -63,7 +63,7 @@ export function UsersPage() {
       />
 
       <form role="search" onSubmit={(event) => event.preventDefault()} className="modern-filter-panel users-filter-panel">
-        <label className="modern-field">
+        <div className="modern-field">
           <span className="modern-field__label party-filter-label">{t("party.filter.status").text}</span>
           <CustomSelect
             value={status}
@@ -77,7 +77,7 @@ export function UsersPage() {
               }))
             ]}
           />
-        </label>
+        </div>
       </form>
 
       {users.isLoading && <p>{t("party.list.loading").text}</p>}
