@@ -108,7 +108,7 @@ export function NewUserPage() {
           />
           {fieldErrors.displayName && <span className="party-alert-text">{fieldErrors.displayName}</span>}
         </label>
-        <label className="party-form-field new-user-field">
+        <div className="party-form-field new-user-field">
           <span className="new-user-field__label">{t("party.field.language").text}</span>
           <CustomSelect
             value={form.language}
@@ -119,8 +119,8 @@ export function NewUserPage() {
               label: t(`party.language.${language}`).text
             }))}
           />
-        </label>
-        <label className="party-form-field new-user-field">
+        </div>
+        <div className="party-form-field new-user-field">
           <span className="new-user-field__label">{t("party.user.kind").text}</span>
           <CustomSelect
             value={form.userKind}
@@ -131,7 +131,7 @@ export function NewUserPage() {
               label: t(`party.user.kind.${kind}`).text
             }))}
           />
-        </label>
+        </div>
 
         <button
           type="submit"
