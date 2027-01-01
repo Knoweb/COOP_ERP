@@ -41,7 +41,7 @@ services:
   # production (doc 14; 19A: scope settings use SET LOCAL so they die with the transaction).
   # Flyway does not: migrations need a real session, so they connect to postgres directly.
   pgbouncer:
-    image: edoburu/pgbouncer:v1.24.1-p1
+    image: edoburu/pgbouncer:v1.26.1-p1
     environment:
       DB_HOST: postgres
       DB_PORT: "5432"
