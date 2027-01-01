@@ -74,7 +74,7 @@ services:
   # laptop; Flyway, the outbox relay and Keycloak connect to postgres directly. The pool size is
   # the size file's.
   pgbouncer:
-    image: edoburu/pgbouncer:v1.24.1-p1
+    image: edoburu/pgbouncer:v1.26.1-p1
     restart: unless-stopped
     logging: *logging
     <<: *hardened
